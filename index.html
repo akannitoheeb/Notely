@@ -82,7 +82,7 @@ var WORKER_URL="/api/lecture";
 sample=async function(prompt){
   var r=await fetch(WORKER_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:prompt})});
   var d=await r.json().catch(function(){return {}});
-  if(!r.ok||!d.text) throw {code:"failed",message:d.error||"AI request failed"};
+  if(!r.ok||!d.text) throw {code:"failed",message:(d.error||"AI request failed")+" | "+JSON.stringify(d.details||"")+" | status "+r.status};
   return {text:d.text};
 };
 sample.json=async function(prompt){
@@ -159,7 +159,7 @@ async function show(autoplay){
     if(autoplay!==false) speakFrom(0);
     if(idx<chunks.length-1) lecture(idx+1).catch(function(){}); // prepare next one
   }catch(err){
-    $("lec").textContent="Sorry, I couldn’t prepare this section ("+(err&&err.code==="not_granted"?"permission was declined":"please try again")+").";
+    $("lec").textContent="Sorry, I couldn’t prepare this section. Details: "+(err&&err.message?err.message:String(err));
   }
 }
 
