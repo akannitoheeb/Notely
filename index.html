@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AI Lecturer</title>
+<style>
+:root{--bg:#faf8f5;--card:#fff;--ink:#1d1d1f;--mut:#6b6b70;--acc:#1f6f5c;--acc2:#e3f2ee;--hl:#fde68a;--bd:#e4e0d8;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#151716;--card:#1e2120;--ink:#ece9e3;--mut:#9a9a9f;--acc:#4cc2a5;--acc2:#1f3a33;--hl:#5b4b10;--bd:#33373a}}
+:root[data-theme="dark"]{--bg:#151716;--card:#1e2120;--ink:#ece9e3;--mut:#9a9a9f;--acc:#4cc2a5;--acc2:#1f3a33;--hl:#5b4b10;--bd:#33373a}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 Georgia,"Times New Roman",serif}
+main{max-width:720px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:26px;margin:8px 0 4px}
+.sub{color:var(--mut);margin:0 0 18px;font:15px/1.4 system-ui,sans-serif}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;margin-bottom:14px}
+textarea{width:100%;min-height:130px;border:1px solid var(--bd);border-radius:10px;padding:10px;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif;resize:vertical}
+button,.btn{font:600 15px system-ui,sans-serif;background:var(--acc);color:#fff;border:0;border-radius:10px;padding:10px 16px;cursor:pointer;margin:4px 6px 4px 0;display:inline-block}
+button.sec,.btn.sec{background:var(--acc2);color:var(--acc)}
+button:disabled{opacity:.5;cursor:default}
+input[type=file]{display:none}
+input[type=text]{width:100%;border:1px solid var(--bd);border-radius:10px;padding:10px;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.bar{height:6px;background:var(--bd);border-radius:6px;overflow:hidden;margin:8px 0 12px}
+.bar i{display:block;height:100%;background:var(--acc);width:0}
+#lec{font-size:19px}
+#lec span{padding:1px 0;border-radius:4px}
+#lec span.on{background:var(--hl)}
+.msg{font:14px/1.4 system-ui,sans-serif;color:var(--mut);margin:6px 0}
+.q{font:16px/1.5 system-ui,sans-serif}
+.ans{background:var(--acc2);border-radius:10px;padding:10px;margin-top:8px;font:15px/1.5 system-ui,sans-serif}
+.hide{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>AI Lecturer</h1>
+<p class="sub">Add your notes and I’ll explain them aloud, section by section, like a lecturer.</p>
+
+<div class="card" id="inp">
+<label class="btn sec" for="f">Upload file (PDF, Word, TXT)</label>
+<input type="file" id="f" accept=".pdf,.docx,.txt,.md">
+<span class="msg" id="fn"></span>
+<p class="msg">Or paste your notes here:</p>
+<textarea id="t" placeholder="Paste your notes…"></textarea>
+<div class="row">
+<button id="go">Start lecture</button>
+<label class="msg">Voice speed <select id="rate"><option value="0.85">Slow</option><option value="1" selected>Normal</option><option value="1.15">Fast</option></select></label>
+</div>
+<div class="msg" id="st"></div>
+</div>
+
+<div class="card hide" id="play">
+<div class="msg" id="pos"></div>
+<div class="bar"><i id="pb"></i></div>
+<div id="lec"></div>
+<div class="row" style="margin-top:12px">
+<button id="prev" class="sec">◀ Back</button>
+<button id="pp">Pause</button>
+<button id="next" class="sec">Next ▶</button>
+<button id="quiz" class="sec">Quick check</button>
+</div>
+<div id="qa" class="q"></div>
+<div style="margin-top:14px">
+<input type="text" id="ask" placeholder="Ask the lecturer a question about this section…">
+<button id="askb" class="sec">Ask</button>
+<div id="ansbox" class="ans hide"></div>
+</div>
+</div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var sample=null, chunks=[], idx=0, lectures={}, sents=[], si=0, paused=false, token=0, synth=window.speechSynthesis;
+
+// Same-site API route on Vercel
+var WORKER_URL="/api/lecture";
+sample=async function(prompt){
+  var r=await fetch(WORKER_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:prompt})});
+  var d=await r.json().catch(function(){return {}});
+  if(!r.ok||!d.text) throw {code:"failed",message:d.error||"AI request failed"};
+  return {text:d.text};
+};
+sample.json=async function(prompt){
+  var r=await sample(prompt);
+  return JSON.parse(r.text.replace(/```json|```/g,"").trim());
+};
+
+function setSt(m){$("st").textContent=m||""}
+
+// ---- reading files
+$("f").addEventListener("change",async function(e){
+  var file=e.target.files[0]; if(!file) return;
+  $("fn").textContent=file.name; setSt("Reading file…");
+  try{
+    var n=file.name.toLowerCase(), txt="";
+    if(n.endsWith(".pdf")){
+      pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+      var pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
+      for(var p=1;p<=pdf.numPages;p++){var pg=await pdf.getPage(p);var c=await pg.getTextContent();txt+=c.items.map(function(i){return i.str}).join(" ")+"\n\n";}
+    }else if(n.endsWith(".docx")){
+      txt=(await mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()})).value;
+    }else{txt=await file.text();}
+    if(txt.trim().length<30) throw new Error("empty");
+    $("t").value=txt.trim(); setSt("File loaded. Press Start lecture.");
+  }catch(err){setSt("I couldn’t read that file. Please copy the text and paste it in the box instead.");}
+});
+
+// ---- split into sections
+function split(text){
+  var paras=text.replace(/\r/g,"").split(/\n\s*\n|\n(?=[A-Z0-9][^\n]{0,60}\n)/), out=[], cur="";
+  paras.forEach(function(p){
+    p=p.trim(); if(!p) return;
+    if((cur+" "+p).length>2200 && cur){out.push(cur);cur=p;} else cur=cur?cur+"\n\n"+p:p;
+  });
+  if(cur) out.push(cur);
+  return out.slice(0,40);
+}
+
+async function lecture(i){
+  if(lectures[i]) return lectures[i];
+  var prompt="You are a warm, clear university lecturer teaching students. Explain the following section of notes out loud as a spoken lecture. Rules: plain spoken English, no bullet points, no markdown, no headings. Explain every concept simply, give one short everyday example (Nigerian student context where it fits), and end with a one-sentence recap. Keep it about 150 to 250 words. Do not read the notes word for word.\n\nNOTES:\n"+chunks[i];
+  var r=await sample(prompt,{});
+  lectures[i]=r.text.replace(/[*#_`]/g,"").trim();
+  return lectures[i];
+}
+
+// ---- speaking with read-along
+function sentences(t){return t.match(/[^.!?\n]+[.!?]*\s*/g)||[t]}
+function speakFrom(k){
+  synth.cancel(); var my=++token; si=k;
+  (function next(){
+    if(my!==token) return;
+    if(si>=sents.length){ if(idx<chunks.length-1){idx++;show(true);} else {$("pp").textContent="Done";} return; }
+    var spans=$("lec").children; for(var j=0;j<spans.length;j++) spans[j].className=(j===si?"on":"");
+    if(spans[si]) spans[si].scrollIntoView({block:"nearest",behavior:"smooth"});
+    var u=new SpeechSynthesisUtterance(sents[si]); u.rate=parseFloat($("rate").value);
+    u.onend=function(){ if(my===token && !paused){si++;next();} };
+    u.onerror=function(){ if(my===token && !paused){si++;next();} };
+    synth.speak(u);
+  })();
+}
+
+async function show(autoplay){
+  token++; synth.cancel(); paused=false; $("pp").textContent="Pause";
+  $("qa").innerHTML=""; $("ansbox").className="ans hide";
+  $("pos").textContent="Section "+(idx+1)+" of "+chunks.length;
+  $("pb").style.width=((idx)/chunks.length*100)+"%";
+  $("lec").textContent="Preparing the lecture…"; $("prev").disabled=idx===0; $("next").disabled=idx>=chunks.length-1;
+  var me=idx;
+  try{
+    var t=await lecture(me); if(me!==idx) return;
+    sents=sentences(t); $("lec").innerHTML="";
+    sents.forEach(function(s){var sp=document.createElement("span");sp.textContent=s;$("lec").appendChild(sp);});
+    if(autoplay!==false) speakFrom(0);
+    if(idx<chunks.length-1) lecture(idx+1).catch(function(){}); // prepare next one
+  }catch(err){
+    $("lec").textContent="Sorry, I couldn’t prepare this section ("+(err&&err.code==="not_granted"?"permission was declined":"please try again")+").";
+  }
+}
+
+$("go").addEventListener("click",function(){
+  var text=$("t").value.trim();
+  if(text.length<30){setSt("Please add some notes first.");return;}
+  if(!sample){setSt("AI is not available in this view.");return;}
+  if(!synth){setSt("This browser can’t speak aloud. Try Chrome or Safari.");}
+  chunks=split(text); idx=0; lectures={};
+  $("play").className="card"; setSt(chunks.length+" section(s) found.");
+  show(true);
+});
+$("pp").addEventListener("click",function(){
+  if($("pp").textContent==="Done"){idx=0;show(true);return;}
+  if(paused){paused=false;$("pp").textContent="Pause";speakFrom(si);}
+  else{paused=true;token++;synth.cancel();$("pp").textContent="Resume";}
+});
+$("next").addEventListener("click",function(){if(idx<chunks.length-1){idx++;show(true);}});
+$("prev").addEventListener("click",function(){if(idx>0){idx--;show(true);}});
+$("lec").addEventListener("click",function(e){
+  var sp=e.target.closest("span"); if(!sp) return;
+  var k=Array.prototype.indexOf.call($("lec").children,sp); paused=false; $("pp").textContent="Pause"; speakFrom(k);
+});
+
+// ---- quick check
+$("quiz").addEventListener("click",async function(){
+  token++; synth.cancel(); paused=true; $("pp").textContent="Resume";
+  $("qa").textContent="Making questions…";
+  try{
+    var q=await sample.json("From this lecture, write 2 short questions that test understanding (not memorisation of wording). Return ONLY JSON: [{\"q\":\"...\",\"a\":\"short answer\"}].\n\nLECTURE:\n"+lectures[idx],{});
+    $("qa").innerHTML="";
+    q.forEach(function(x,n){
+      var d=document.createElement("div"); d.style.marginTop="10px";
+      var p=document.createElement("div"); p.textContent=(n+1)+". "+x.q;
+      var b=document.createElement("button"); b.className="sec"; b.textContent="Show answer";
+      var a=document.createElement("div"); a.className="ans hide"; a.textContent=x.a;
+      b.onclick=function(){a.className="ans";};
+      d.appendChild(p);d.appendChild(b);d.appendChild(a);$("qa").appendChild(d);
+    });
+  }catch(err){$("qa").textContent="Couldn’t make questions. Try again.";}
+});
+
+// ---- ask a question
+$("askb").addEventListener("click",async function(){
+  var q=$("ask").value.trim(); if(!q) return;
+  token++; synth.cancel(); paused=true; $("pp").textContent="Resume";
+  var box=$("ansbox"); box.className="ans"; box.textContent="Thinking…";
+  try{
+    var r=await sample("You are a friendly lecturer answering a student's question. Answer simply in under 120 words, plain text, based on these notes.\n\nNOTES:\n"+chunks[idx]+"\n\nQUESTION: "+q,{});
+    box.textContent=r.text.replace(/[*#_`]/g,"");
+    if(synth){var u=new SpeechSynthesisUtterance(box.textContent);u.rate=parseFloat($("rate").value);synth.speak(u);}
+  }catch(err){box.textContent="Couldn’t answer that. Try again.";}
+});
+})();
+</script>
+</body>
+</html>
