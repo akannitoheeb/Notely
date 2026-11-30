@@ -94,7 +94,7 @@ input[type=file]{display:none}
    <button id="prev" class="sec">◀ Back</button><button id="pp">Pause</button><button id="next" class="sec">Next ▶</button>
   </div>
  </div>
- <p class="msg">The natural AI voices need internet. If one is unavailable, the page switches to your device’s voice automatically.</p>
+ <p class="msg">If a voice fails, the page switches automatically: chosen voice, then the free on-device voice, then your device’s built-in voice.</p>
 </section>
 </div>
 
@@ -103,7 +103,7 @@ input[type=file]{display:none}
 <script>
 (function(){
 var $=function(i){return document.getElementById(i)};
-var API="/api/lecture", TTS="/api/tts", chunks=[], idx=0, lectures={}, units=[], spans=[], si=0, paused=true, token=0, typer=null, started=false, secs=0, doneSet={}, wordsHeard=0, synth=window.speechSynthesis, bvoices=[], ctx=null, curSrc=null, ttsCache={}, gFail=0, warned=false;
+var API="/api/lecture", TTS="/api/tts", chunks=[], idx=0, lectures={}, units=[], spans=[], si=0, paused=true, token=0, typer=null, started=false, secs=0, doneSet={}, wordsHeard=0, synth=window.speechSynthesis, bvoices=[], ctx=null, curSrc=null, ttsCache={}, gFail=0, warned=false, kBad=false, kPromise=null, kQueue=Promise.resolve(), kCache={};
 function noop(){}
 var wl=null, ended=false;
 async function keepAwake(){
@@ -137,7 +137,9 @@ $("today").textContent=new Date().toLocaleDateString(undefined,{weekday:"short",
 // ---- voices
 function loadVoices(){
   var sel=$("voice"), keep=sel.value; sel.innerHTML="";
-  var g=document.createElement("optgroup"); g.label="Natural AI voices (online)";
+  var k=document.createElement("optgroup"); k.label="On-device AI voices (free, unlimited)";
+  [["af_heart","Heart (woman, US)"],["af_bella","Bella (woman, US)"],["af_nicole","Nicole (woman, soft)"],["bf_emma","Emma (woman, UK)"],["am_michael","Michael (man, US)"],["am_adam","Adam (man, US)"],["bm_george","George (man, UK)"],["bm_daniel","Daniel (man, UK)"]].forEach(function(n){var o=document.createElement("option");o.value="k:"+n[0];o.textContent=n[1];k.appendChild(o)}); sel.appendChild(k);
+  var g=document.createElement("optgroup"); g.label="Gemini AI voices (online, daily limit)";
   ["Kore","Charon","Aoede","Puck","Orus","Leda"].forEach(function(n){var o=document.createElement("option");o.value="g:"+n;o.textContent=n;g.appendChild(o)}); sel.appendChild(g);
   if(synth){
     var v=synth.getVoices().filter(function(x){return /^en/i.test(x.lang)});
@@ -152,7 +154,7 @@ function loadVoices(){
   if(keep) sel.value=keep;
 }
 loadVoices(); if(synth) synth.onvoiceschanged=loadVoices;
-function mode(){return $("voice").value.indexOf("g:")===0?"g":"b"}
+function mode(){var v=$("voice").value;return v.indexOf("g:")===0?"g":v.indexOf("k:")===0?"k":"b"}
 function gVoice(){return $("voice").value.slice(2)}
 function pace(){var r=$("rate").value;return r==="0.78"?"very slowly and calmly":r==="0.98"?"at a natural conversational pace":"at a relaxed, unhurried pace"}
 function mkUtt(text){var u=new SpeechSynthesisUtterance(text);var v=mode()==="b"?bvoices[parseInt($("voice").value.slice(2))]:bvoices[0];if(v){u.voice=v;u.lang=v.lang;}u.rate=parseFloat($("rate").value);u.pitch=1;return u}
@@ -171,7 +173,7 @@ function ttsGet(text){
         var r=await fetch(TTS,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:text,voice:gVoice(),pace:pace()})});
         var d=await r.json().catch(function(){return {}});
         if(r.ok&&d.audio) return pcm(d.audio,d.rate||24000);
-        err=new Error(d.error||("status "+r.status));
+        err=new Error(d.error||("status "+r.status)); if(r.status===429||/quota/i.test(err.message)){err.quota=true;break;}
       }catch(e){err=e;}
       if(a<2) await new Promise(function(res){setTimeout(res,3500*(a+1))});
     }
@@ -179,6 +181,39 @@ function ttsGet(text){
   })();
   return ttsCache[key];
 }
+// ---- On-device voice (Kokoro, free and unlimited; runs in the browser)
+function kLoad(){
+  if(!kPromise) kPromise=(async function(){
+    setSt("Loading the on-device voice. The first time downloads about 90 MB, so please wait…");
+    var mod=await import("https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js");
+    var tts=await mod.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:"q8",device:"wasm"});
+    setSt(""); return tts;
+  })().catch(function(e){kPromise=null;throw e;});
+  return kPromise;
+}
+function kVoice(){var v=$("voice").value;return v.indexOf("k:")===0?v.slice(2):"af_heart"}
+function kChunks(text){var out=[],cur="";(text.match(/[^.!?]+[.!?]*\s*/g)||[text]).forEach(function(s){if((cur+s).length>300&&cur){out.push(cur);cur=s;}else cur+=s;});if(cur.trim())out.push(cur);return out}
+function kGet(text){
+  var speed=Math.min(1.05,parseFloat($("rate").value)+0.02), key=kVoice()+"|"+speed+"|"+text;
+  if(!kCache[key]){
+    var p=kQueue.then(async function(){
+      var tts=await kLoad(), parts=[], total=0, sr=24000, pieces=kChunks(text);
+      for(var i=0;i<pieces.length;i++){var a=await tts.generate(pieces[i].trim(),{voice:kVoice(),speed:speed}); parts.push(a.audio); total+=a.audio.length; sr=a.sampling_rate||24000;}
+      var buf=ctx.createBuffer(1,total,sr), ch=buf.getChannelData(0), off=0; parts.forEach(function(x){ch.set(x,off);off+=x.length;}); return buf;
+    });
+    kQueue=p.catch(noop);
+    kCache[key]=p.catch(function(e){delete kCache[key];throw e;});
+  }
+  return kCache[key];
+}
+// Order of engines: chosen voice -> on-device voice -> your device's built-in voice
+function engine(){
+  var m=mode();
+  if(m==="g"&&Date.now()>gFail&&ctx) return "g";
+  if((m==="g"||m==="k")&&!kBad&&ctx) return "k";
+  return "b";
+}
+function aiGet(text,eng){return eng==="g"?ttsGet(text):kGet(text)}
 function stopAll(){
   token++; clearInterval(typer);
   if(curSrc){try{curSrc.onended=null;curSrc.stop()}catch(e){} curSrc=null;}
@@ -234,22 +269,28 @@ function run(my){
   if(my!==token) return;
   if(si>=units.length){ doneSet[idx]=true; renderChips(); $("done").textContent=Object.keys(doneSet).length; $("pp").textContent="Replay";
     if(idx<chunks.length-1){setTimeout(function(){if(my===token){idx++;show(true);}},1500);} else releaseAwake(); return; }
-  var text=units[si], span=spans[si], say=text.trim(), fin=false, g=mode()==="g"&&Date.now()>gFail&&ctx;
+  var text=units[si], span=spans[si], say=text.trim(), fin=false, aiMode=engine()!=="b";
   spans.forEach(function(s){s.classList.remove("on")}); span.className="on"; follow();
   function after(){ if(fin||my!==token) return; fin=true; clearInterval(typer); curSrc=null; span.textContent=text; span.classList.remove("on");
     wordsHeard+=say.split(/\s+/).length; $("words").textContent=wordsHeard; si++;
-    setTimeout(function(){run(my)}, g?600:(/\n$/.test(text)?900:(/\?$/.test(say)?550:380))); }
-  if(g){
+    setTimeout(function(){run(my)}, aiMode?600:(/\n$/.test(text)?900:(/\?$/.test(say)?550:380))); }
+  function attempt(){
+    var eng=engine();
+    if(eng==="b"){ browserSpeak(say,text,span,after); return; }
     span.textContent="…";
-    ttsGet(say).then(function(buf){
+    aiGet(say,eng).then(function(buf){
       if(my!==token) return; playBuf(buf,my,text,span,after);
-      if(units[si+1]) ttsGet(units[si+1].trim()).catch(noop); // prepare next paragraph
+      if(units[si+1]) aiGet(units[si+1].trim(),eng).catch(noop); // prepare next paragraph
     }).catch(function(e){
-      if(my!==token) return; gFail=Date.now()+60000;
-      setSt("Natural voice unavailable ("+(e&&e.message?e.message:"error")+"). Using your device voice for now and trying the natural voice again in a minute.");
-      browserSpeak(say,text,span,after);
+      if(my!==token) return;
+      var msg=e&&e.message?String(e.message).slice(0,120):"error";
+      if(eng==="g"){ gFail=Date.now()+(e&&e.quota?3600000:60000);
+        setSt(e&&e.quota?"Today’s free limit for the Gemini voice is used up. Switching to the free on-device voice…":"Gemini voice unavailable ("+msg+"). Switching voice for now…"); }
+      else { kBad=true; setSt("The on-device voice couldn’t start ("+msg+"). Using your device’s built-in voice."); }
+      attempt();
     });
-  } else browserSpeak(say,text,span,after);
+  }
+  attempt();
 }
 function renderChips(){
   $("chips").innerHTML=""; chunks.forEach(function(_,i){var b=document.createElement("button");b.className="chip"+(i===idx?" act":"")+(doneSet[i]?" done":"");b.textContent=(i+1);b.onclick=function(){idx=i;show(true)};$("chips").appendChild(b);});
@@ -260,7 +301,7 @@ async function show(auto){
   $("prev").disabled=idx===0; $("next").disabled=idx>=chunks.length-1; stick=true; $("lec").scrollTop=0; $("lec").textContent="Getting the lecture ready…"; $("left").textContent="–";
   var me=idx;
   try{ var t=await lecture(me); if(me!==idx) return;
-    units=mode()==="g"?paragraphsOf(t):sentencesOf(t); $("lec").innerHTML=""; spans=units.map(function(){var sp=document.createElement("span");$("lec").appendChild(sp);return sp;});
+    units=mode()!=="b"?paragraphsOf(t):sentencesOf(t); $("lec").innerHTML=""; spans=units.map(function(){var sp=document.createElement("span");$("lec").appendChild(sp);return sp;});
     spans.forEach(function(sp,i){sp.onclick=function(){speakFrom(i)}});
     if(idx<chunks.length-1) lecture(idx+1).catch(noop);
     if(auto!==false) speakFrom(0);
@@ -269,17 +310,17 @@ async function show(auto){
 
 $("go").addEventListener("click",function(){
   var text=$("t").value.trim(); if(text.length<30){setSt("Please add some notes first.");return;}
-  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)(); ctx.resume(); gFail=0; ended=false; keepAwake();
+  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)(); ctx.resume(); gFail=0; kBad=false; ended=false; keepAwake();
   chunks=split(text); idx=0; lectures={}; doneSet={}; wordsHeard=0; secs=0; started=true; document.body.classList.add("started");
   $("secs").className="card"; $("tools").className="card"; $("done").textContent=0; $("words").textContent=0; setSt(chunks.length+" section(s) found.");
   show(true); $("lec").scrollIntoView({behavior:"smooth",block:"start"});
 });
-$("voice").addEventListener("change",function(){gFail=0;setSt("");if(started&&lectures[idx])show(true);});
+$("voice").addEventListener("change",function(){gFail=0;kBad=false;setSt("");if(started&&lectures[idx])show(true);});
 $("rate").addEventListener("change",function(){if(started&&lectures[idx])show(true);});
 $("pp").addEventListener("click",function(){
   if(!started||inQuiz) return;
   if($("pp").textContent==="Replay"){show(true);return;}
-  if(mode()==="g"&&curSrc&&ctx){
+  if(mode()!=="b"&&curSrc&&ctx){
     if(ctx.state==="running"){ctx.suspend();paused=true;$("pp").textContent="Resume";}
     else{ctx.resume();paused=false;$("pp").textContent="Pause";}
     return;
@@ -299,13 +340,11 @@ function pauseNow(){stopAll();paused=true;$("pp").textContent="Resume";}
 var inQuiz=false, qz=null;
 function browserSay(a,cb){ if(!synth){if(cb)cb();return;} var u=mkUtt(a); u.onend=function(){if(cb)cb();}; synth.speak(u); }
 function speakText(a,cb){
-  stopAll();
-  if(mode()==="g"&&Date.now()>gFail&&ctx){
-    var my=token;
-    ttsGet(a.slice(0,1700)).then(function(buf){ if(my!==token) return; var s=ctx.createBufferSource(); s.buffer=buf; s.connect(ctx.destination); curSrc=s;
-      s.onended=function(){ if(my===token){curSrc=null; if(cb)cb();} }; s.start(); })
-    .catch(function(){ if(my!==token) return; gFail=Date.now()+60000; browserSay(a,cb); });
-  } else browserSay(a,cb);
+  stopAll(); var my=token, eng=engine();
+  if(eng==="b"){browserSay(a,cb);return;}
+  aiGet(a.slice(0,1700),eng).then(function(buf){ if(my!==token) return; var s=ctx.createBufferSource(); s.buffer=buf; s.connect(ctx.destination); curSrc=s;
+    s.onended=function(){ if(my===token){curSrc=null; if(cb)cb();} }; s.start(); })
+  .catch(function(){ if(my!==token) return; if(eng==="g") gFail=Date.now()+60000; else kBad=true; speakText(a,cb); });
 }
 function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e;}
 var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
