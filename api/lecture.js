@@ -17,7 +17,7 @@ module.exports = async (req, res) => {
   // 1) Gemini
   if (process.env.GEMINI_API_KEY) {
     try {
-      const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+      const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
       const r = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
         {
@@ -36,7 +36,7 @@ module.exports = async (req, res) => {
   // 2) Groq (backup)
   if (process.env.GROQ_API_KEY) {
     try {
-      const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+      const model = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
       const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.GROQ_API_KEY },
