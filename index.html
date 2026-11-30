@@ -103,7 +103,7 @@ input[type=file]{display:none}
 <script>
 (function(){
 var $=function(i){return document.getElementById(i)};
-var API="/api/lecture", TTS="/api/tts", chunks=[], idx=0, lectures={}, units=[], spans=[], si=0, paused=true, token=0, typer=null, started=false, secs=0, doneSet={}, wordsHeard=0, synth=window.speechSynthesis, bvoices=[], ctx=null, curSrc=null, ttsCache={}, gFail=false, warned=false;
+var API="/api/lecture", TTS="/api/tts", chunks=[], idx=0, lectures={}, units=[], spans=[], si=0, paused=true, token=0, typer=null, started=false, secs=0, doneSet={}, wordsHeard=0, synth=window.speechSynthesis, bvoices=[], ctx=null, curSrc=null, ttsCache={}, gFail=0, warned=false;
 function noop(){}
 var wl=null, ended=false;
 async function keepAwake(){
@@ -164,9 +164,19 @@ function pcm(b64,rate){
 }
 function ttsGet(text){
   var key=gVoice()+"|"+$("rate").value+"|"+text;
-  if(!ttsCache[key]) ttsCache[key]=fetch(TTS,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:text,voice:gVoice(),pace:pace()})})
-    .then(async function(r){var d=await r.json().catch(function(){return {}}); if(!r.ok||!d.audio) throw new Error(d.error||("status "+r.status)); return pcm(d.audio,d.rate||24000);})
-    .catch(function(e){delete ttsCache[key];throw e;});
+  if(!ttsCache[key]) ttsCache[key]=(async function(){
+    var err;
+    for(var a=0;a<3;a++){
+      try{
+        var r=await fetch(TTS,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:text,voice:gVoice(),pace:pace()})});
+        var d=await r.json().catch(function(){return {}});
+        if(r.ok&&d.audio) return pcm(d.audio,d.rate||24000);
+        err=new Error(d.error||("status "+r.status));
+      }catch(e){err=e;}
+      if(a<2) await new Promise(function(res){setTimeout(res,3500*(a+1))});
+    }
+    delete ttsCache[key]; throw err;
+  })();
   return ttsCache[key];
 }
 function stopAll(){
@@ -224,7 +234,7 @@ function run(my){
   if(my!==token) return;
   if(si>=units.length){ doneSet[idx]=true; renderChips(); $("done").textContent=Object.keys(doneSet).length; $("pp").textContent="Replay";
     if(idx<chunks.length-1){setTimeout(function(){if(my===token){idx++;show(true);}},1500);} else releaseAwake(); return; }
-  var text=units[si], span=spans[si], say=text.trim(), fin=false, g=mode()==="g"&&!gFail&&ctx;
+  var text=units[si], span=spans[si], say=text.trim(), fin=false, g=mode()==="g"&&Date.now()>gFail&&ctx;
   spans.forEach(function(s){s.classList.remove("on")}); span.className="on"; follow();
   function after(){ if(fin||my!==token) return; fin=true; clearInterval(typer); curSrc=null; span.textContent=text; span.classList.remove("on");
     wordsHeard+=say.split(/\s+/).length; $("words").textContent=wordsHeard; si++;
@@ -235,8 +245,8 @@ function run(my){
       if(my!==token) return; playBuf(buf,my,text,span,after);
       if(units[si+1]) ttsGet(units[si+1].trim()).catch(noop); // prepare next paragraph
     }).catch(function(e){
-      if(my!==token) return; gFail=true;
-      setSt("Natural voice unavailable ("+(e&&e.message?e.message:"error")+"). Using your device voice instead.");
+      if(my!==token) return; gFail=Date.now()+60000;
+      setSt("Natural voice unavailable ("+(e&&e.message?e.message:"error")+"). Using your device voice for now and trying the natural voice again in a minute.");
       browserSpeak(say,text,span,after);
     });
   } else browserSpeak(say,text,span,after);
@@ -259,12 +269,12 @@ async function show(auto){
 
 $("go").addEventListener("click",function(){
   var text=$("t").value.trim(); if(text.length<30){setSt("Please add some notes first.");return;}
-  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)(); ctx.resume(); gFail=false; ended=false; keepAwake();
+  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)(); ctx.resume(); gFail=0; ended=false; keepAwake();
   chunks=split(text); idx=0; lectures={}; doneSet={}; wordsHeard=0; secs=0; started=true; document.body.classList.add("started");
   $("secs").className="card"; $("tools").className="card"; $("done").textContent=0; $("words").textContent=0; setSt(chunks.length+" section(s) found.");
   show(true); $("lec").scrollIntoView({behavior:"smooth",block:"start"});
 });
-$("voice").addEventListener("change",function(){gFail=false;setSt("");if(started&&lectures[idx])show(true);});
+$("voice").addEventListener("change",function(){gFail=0;setSt("");if(started&&lectures[idx])show(true);});
 $("rate").addEventListener("change",function(){if(started&&lectures[idx])show(true);});
 $("pp").addEventListener("click",function(){
   if(!started||inQuiz) return;
@@ -290,11 +300,11 @@ var inQuiz=false, qz=null;
 function browserSay(a,cb){ if(!synth){if(cb)cb();return;} var u=mkUtt(a); u.onend=function(){if(cb)cb();}; synth.speak(u); }
 function speakText(a,cb){
   stopAll();
-  if(mode()==="g"&&!gFail&&ctx){
+  if(mode()==="g"&&Date.now()>gFail&&ctx){
     var my=token;
     ttsGet(a.slice(0,1700)).then(function(buf){ if(my!==token) return; var s=ctx.createBufferSource(); s.buffer=buf; s.connect(ctx.destination); curSrc=s;
       s.onended=function(){ if(my===token){curSrc=null; if(cb)cb();} }; s.start(); })
-    .catch(function(){ if(my!==token) return; gFail=true; browserSay(a,cb); });
+    .catch(function(){ if(my!==token) return; gFail=Date.now()+60000; browserSay(a,cb); });
   } else browserSay(a,cb);
 }
 function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e;}
