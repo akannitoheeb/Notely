@@ -66,6 +66,7 @@ input[type=file]{display:none}
 
  <div class="card"><h3>Session</h3>
   <div class="stats"><div><b id="clock">0:00</b><span>time studied</span></div><div><b id="left">–</b><span>left in section</span></div><div><b id="done">0</b><span>sections done</span></div><div><b id="words">0</b><span>words heard</span></div></div>
+  <div class="msg" id="wake"></div>
  </div>
 
  <div class="card hide" id="secs"><h3>Sections</h3><div id="chips"></div></div>
@@ -97,6 +98,16 @@ input[type=file]{display:none}
 var $=function(i){return document.getElementById(i)};
 var API="/api/lecture", TTS="/api/tts", chunks=[], idx=0, lectures={}, units=[], spans=[], si=0, paused=true, token=0, typer=null, started=false, secs=0, doneSet={}, wordsHeard=0, synth=window.speechSynthesis, bvoices=[], ctx=null, curSrc=null, ttsCache={}, gFail=false, warned=false;
 function noop(){}
+var wl=null, ended=false;
+async function keepAwake(){
+  var w=$("wake");
+  if(!("wakeLock" in navigator)){w.textContent="Stay-awake isn’t supported on this browser. Set Auto-Lock to Never in your device settings.";return;}
+  try{ if(wl&&!wl.released) return; wl=await navigator.wakeLock.request("screen"); w.textContent="Screen will stay on during the lecture ✓";
+    wl.addEventListener("release",function(){ if(!ended) w.textContent="Stay-awake paused (it comes back when you return to this page)."; });
+  }catch(e){w.textContent="Couldn’t keep the screen on. Low Power Mode or Battery Saver may be blocking it: turn it off or set Auto-Lock to Never.";}
+}
+function releaseAwake(){ ended=true; try{ if(wl) wl.release(); }catch(e){} $("wake").textContent=""; }
+document.addEventListener("visibilitychange",function(){ if(document.visibilityState==="visible"&&started&&!ended) keepAwake(); });
 var stick=true;
 $("lec").addEventListener("scroll",function(){var b=$("lec");stick=b.scrollHeight-b.scrollTop-b.clientHeight<70;});
 function follow(){if(stick){var b=$("lec");b.scrollTop=b.scrollHeight;}}
@@ -205,7 +216,7 @@ function playBuf(buf,my,text,span,after){
 function run(my){
   if(my!==token) return;
   if(si>=units.length){ doneSet[idx]=true; renderChips(); $("done").textContent=Object.keys(doneSet).length; $("pp").textContent="Replay";
-    if(idx<chunks.length-1){setTimeout(function(){if(my===token){idx++;show(true);}},1500);} return; }
+    if(idx<chunks.length-1){setTimeout(function(){if(my===token){idx++;show(true);}},1500);} else releaseAwake(); return; }
   var text=units[si], span=spans[si], say=text.trim(), fin=false, g=mode()==="g"&&!gFail&&ctx;
   spans.forEach(function(s){s.classList.remove("on")}); span.className="on"; follow();
   function after(){ if(fin||my!==token) return; fin=true; clearInterval(typer); curSrc=null; span.textContent=text; span.classList.remove("on");
@@ -241,7 +252,7 @@ async function show(auto){
 
 $("go").addEventListener("click",function(){
   var text=$("t").value.trim(); if(text.length<30){setSt("Please add some notes first.");return;}
-  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)(); ctx.resume(); gFail=false;
+  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)(); ctx.resume(); gFail=false; ended=false; keepAwake();
   chunks=split(text); idx=0; lectures={}; doneSet={}; wordsHeard=0; secs=0; started=true; document.body.classList.add("started");
   $("secs").className="card"; $("tools").className="card"; $("done").textContent=0; $("words").textContent=0; setSt(chunks.length+" section(s) found.");
   show(true); $("lec").scrollIntoView({behavior:"smooth",block:"start"});
