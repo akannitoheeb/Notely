@@ -97,6 +97,9 @@ input[type=file]{display:none}
 var $=function(i){return document.getElementById(i)};
 var API="/api/lecture", TTS="/api/tts", chunks=[], idx=0, lectures={}, units=[], spans=[], si=0, paused=true, token=0, typer=null, started=false, secs=0, doneSet={}, wordsHeard=0, synth=window.speechSynthesis, bvoices=[], ctx=null, curSrc=null, ttsCache={}, gFail=false, warned=false;
 function noop(){}
+var stick=true;
+$("lec").addEventListener("scroll",function(){var b=$("lec");stick=b.scrollHeight-b.scrollTop-b.clientHeight<70;});
+function follow(){if(stick){var b=$("lec");b.scrollTop=b.scrollHeight;}}
 
 async function ai(prompt){
   var last;
@@ -190,21 +193,21 @@ function speakFrom(k){ stopAll(); paused=false; $("pp").textContent="Pause"; si=
 
 function browserSpeak(say,text,span,after){
   var rate=parseFloat($("rate").value), est=Math.max(900,say.length*72/rate), step=Math.max(1,Math.ceil(text.length/(est/40))), n=0;
-  clearInterval(typer); typer=setInterval(function(){n=Math.min(text.length,n+step);span.textContent=text.slice(0,n);if(n>=text.length)clearInterval(typer);},40);
+  clearInterval(typer); typer=setInterval(function(){n=Math.min(text.length,n+step);span.textContent=text.slice(0,n);follow();if(n>=text.length)clearInterval(typer);},40);
   if(!synth){setTimeout(after,est);return;}
   var u=mkUtt(say); u.onend=u.onerror=function(e){ if(e&&(e.error==="interrupted"||e.error==="canceled"))return; after(); }; synth.speak(u);
 }
 function playBuf(buf,my,text,span,after){
   var src=ctx.createBufferSource(); src.buffer=buf; src.connect(ctx.destination); var t0=ctx.currentTime; curSrc=src;
   src.onended=function(){ if(my===token) after(); }; src.start();
-  clearInterval(typer); typer=setInterval(function(){var p=Math.min(1,(ctx.currentTime-t0)/buf.duration*1.04);span.textContent=text.slice(0,Math.ceil(p*text.length));},50);
+  clearInterval(typer); typer=setInterval(function(){var p=Math.min(1,(ctx.currentTime-t0)/buf.duration*1.04);span.textContent=text.slice(0,Math.ceil(p*text.length));follow();},50);
 }
 function run(my){
   if(my!==token) return;
   if(si>=units.length){ doneSet[idx]=true; renderChips(); $("done").textContent=Object.keys(doneSet).length; $("pp").textContent="Replay";
     if(idx<chunks.length-1){setTimeout(function(){if(my===token){idx++;show(true);}},1500);} return; }
   var text=units[si], span=spans[si], say=text.trim(), fin=false, g=mode()==="g"&&!gFail&&ctx;
-  spans.forEach(function(s){s.classList.remove("on")}); span.className="on"; span.scrollIntoView({block:"nearest",behavior:"smooth"});
+  spans.forEach(function(s){s.classList.remove("on")}); span.className="on"; follow();
   function after(){ if(fin||my!==token) return; fin=true; clearInterval(typer); curSrc=null; span.textContent=text; span.classList.remove("on");
     wordsHeard+=say.split(/\s+/).length; $("words").textContent=wordsHeard; si++;
     setTimeout(function(){run(my)}, g?600:(/\n$/.test(text)?900:(/\?$/.test(say)?550:380))); }
@@ -226,7 +229,7 @@ function renderChips(){
 async function show(auto){
   stopAll(); paused=false; $("pp").textContent="Pause"; $("qa").innerHTML=""; $("ansbox").className="ans hide";
   $("pos").textContent="Section "+(idx+1)+" of "+chunks.length; $("pb").style.width=(idx/chunks.length*100)+"%"; renderChips();
-  $("prev").disabled=idx===0; $("next").disabled=idx>=chunks.length-1; $("lec").textContent="Getting the lecture ready…"; $("left").textContent="–";
+  $("prev").disabled=idx===0; $("next").disabled=idx>=chunks.length-1; stick=true; $("lec").scrollTop=0; $("lec").textContent="Getting the lecture ready…"; $("left").textContent="–";
   var me=idx;
   try{ var t=await lecture(me); if(me!==idx) return;
     units=mode()==="g"?paragraphsOf(t):sentencesOf(t); $("lec").innerHTML=""; spans=units.map(function(){var sp=document.createElement("span");$("lec").appendChild(sp);return sp;});
