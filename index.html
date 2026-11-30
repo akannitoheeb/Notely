@@ -4,214 +4,281 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>AI Lecturer</title>
+<link href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#faf8f5;--card:#fff;--ink:#1d1d1f;--mut:#6b6b70;--acc:#1f6f5c;--acc2:#e3f2ee;--hl:#fde68a;--bd:#e4e0d8;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#151716;--card:#1e2120;--ink:#ece9e3;--mut:#9a9a9f;--acc:#4cc2a5;--acc2:#1f3a33;--hl:#5b4b10;--bd:#33373a}}
-:root[data-theme="dark"]{--bg:#151716;--card:#1e2120;--ink:#ece9e3;--mut:#9a9a9f;--acc:#4cc2a5;--acc2:#1f3a33;--hl:#5b4b10;--bd:#33373a}
-html{scroll-padding-top:env(safe-area-inset-top,0px)}
+:root{--bg:#f3f0ea;--card:#fff;--ink:#1d1d1f;--mut:#6b6b70;--acc:#1f6f5c;--acc2:#e3f2ee;--bd:#e2ddd3;--board:#fdfdfb;--inkc:#16161a;--frame:#b9936a;--tray:#ece7dc;box-sizing:border-box}
+@media (prefers-color-scheme:dark){:root{--bg:#121413;--card:#1c1f1e;--ink:#ece9e3;--mut:#9a9a9f;--acc:#4cc2a5;--acc2:#1f3a33;--bd:#31363a;--board:#1d2b25;--inkc:#f2f0e8;--frame:#6b4f3a;--tray:#17201c}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 Georgia,"Times New Roman",serif}
-main{max-width:720px;margin:0 auto;padding:20px 16px 60px}
-h1{font-size:26px;margin:8px 0 4px}
-.sub{color:var(--mut);margin:0 0 18px;font:15px/1.4 system-ui,sans-serif}
-.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;margin-bottom:14px}
-textarea{width:100%;min-height:130px;border:1px solid var(--bd);border-radius:10px;padding:10px;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif;resize:vertical}
-button,.btn{font:600 15px system-ui,sans-serif;background:var(--acc);color:#fff;border:0;border-radius:10px;padding:10px 16px;cursor:pointer;margin:4px 6px 4px 0;display:inline-block}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,sans-serif;padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0)}
+.app{display:grid;grid-template-columns:330px 1fr;gap:16px;max-width:1150px;margin:0 auto;padding:16px}
+aside{display:flex;flex-direction:column;gap:12px}
+h1{font-size:22px;margin:4px 0 0}
+.sub{color:var(--mut);font-size:14px;margin:0}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px}
+.card h3{margin:0 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+textarea,input[type=text],select{width:100%;border:1px solid var(--bd);border-radius:10px;padding:9px;background:var(--bg);color:var(--ink);font:14px system-ui,sans-serif}
+textarea{height:90px;resize:vertical;margin-top:8px}
+button,.btn{font:600 14px system-ui,sans-serif;background:var(--acc);color:#fff;border:0;border-radius:10px;padding:9px 14px;cursor:pointer;display:inline-block}
 button.sec,.btn.sec{background:var(--acc2);color:var(--acc)}
-button:disabled{opacity:.5;cursor:default}
+button:disabled{opacity:.45}
 input[type=file]{display:none}
-input[type=text]{width:100%;border:1px solid var(--bd);border-radius:10px;padding:10px;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.bar{height:6px;background:var(--bd);border-radius:6px;overflow:hidden;margin:8px 0 12px}
-.bar i{display:block;height:100%;background:var(--acc);width:0}
-#lec{font-size:19px}
-#lec span{padding:1px 0;border-radius:4px}
-#lec span.on{background:var(--hl)}
-.msg{font:14px/1.4 system-ui,sans-serif;color:var(--mut);margin:6px 0}
-.q{font:16px/1.5 system-ui,sans-serif}
-.ans{background:var(--acc2);border-radius:10px;padding:10px;margin-top:8px;font:15px/1.5 system-ui,sans-serif}
+.msg{font-size:13px;color:var(--mut);margin:6px 0 0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}
+.stats div{background:var(--bg);border-radius:10px;padding:8px}
+.stats b{display:block;font-size:20px}.stats span{font-size:11px;color:var(--mut)}
+#chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--bg);border:1px solid var(--bd);color:var(--ink);padding:5px 10px;border-radius:20px;font-size:13px}
+.chip.act{background:var(--acc);color:#fff;border-color:var(--acc)}.chip.done::after{content:" ✓"}
+.stage{min-width:0}
+.board{background:var(--board);border:12px solid var(--frame);border-radius:14px;box-shadow:0 6px 20px rgba(0,0,0,.18),inset 0 0 40px rgba(0,0,0,.06);min-height:440px;display:flex;flex-direction:column}
+.bhead{display:flex;justify-content:space-between;padding:10px 18px;color:var(--inkc);opacity:.6;font-size:13px;border-bottom:2px dashed color-mix(in srgb,var(--inkc) 25%,transparent)}
+#lec{flex:1;padding:18px 22px;font:400 23px/1.7 Kalam,"Comic Sans MS",cursive;color:var(--inkc);white-space:pre-wrap;overflow-wrap:anywhere;min-height:300px;max-height:60vh;overflow:auto}
+#lec span{cursor:pointer}
+#lec span.on::after{content:"▍";animation:bl 1s steps(2) infinite}
+@keyframes bl{50%{opacity:0}}
+.tray{background:var(--tray);display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px;border-top:3px solid var(--frame)}
+.pb{height:5px;background:var(--bd)}.pb i{display:block;height:100%;width:0;background:var(--acc);transition:width .4s}
+.under{margin-top:12px}
+.ans{background:var(--acc2);border-radius:10px;padding:10px;margin-top:8px;font-size:15px}
 .hide{display:none}
+#qa .qq{margin-top:10px}
+@media(max-width:820px){.app{grid-template-columns:1fr}body.started .stage{order:-1}#lec{font-size:20px}}
 </style>
 </head>
 <body>
-<main>
-<h1>AI Lecturer</h1>
-<p class="sub">Add your notes and I’ll explain them aloud, section by section, like a lecturer.</p>
+<div class="app">
+<aside>
+ <div><h1>🎓 AI Lecturer</h1><p class="sub">Your notes, explained out loud.</p></div>
 
-<div class="card" id="inp">
-<label class="btn sec" for="f">Upload file (PDF, Word, TXT)</label>
-<input type="file" id="f" accept=".pdf,.docx,.txt,.md">
-<span class="msg" id="fn"></span>
-<p class="msg">Or paste your notes here:</p>
-<textarea id="t" placeholder="Paste your notes…"></textarea>
-<div class="row">
-<button id="go">Start lecture</button>
-<label class="msg">Voice speed <select id="rate"><option value="0.85">Slow</option><option value="1" selected>Normal</option><option value="1.15">Fast</option></select></label>
-</div>
-<div class="msg" id="st"></div>
-</div>
+ <div class="card" id="inp">
+  <h3>Your notes</h3>
+  <label class="btn sec" for="f">Upload PDF, Word or TXT</label><input type="file" id="f" accept=".pdf,.docx,.txt,.md">
+  <div class="msg" id="fn"></div>
+  <textarea id="t" placeholder="…or paste your notes here"></textarea>
+  <div class="two">
+   <div><div class="msg" style="margin:0 0 3px">Voice</div><select id="voice"></select></div>
+   <div><div class="msg" style="margin:0 0 3px">Speed</div><select id="rate"><option value="0.78">Very slow</option><option value="0.88" selected>Relaxed</option><option value="0.98">Normal</option></select></div>
+  </div>
+  <button id="go" style="margin-top:10px;width:100%">Start lecture</button>
+  <div class="msg" id="st"></div>
+ </div>
 
-<div class="card hide" id="play">
-<div class="msg" id="pos"></div>
-<div class="bar"><i id="pb"></i></div>
-<div id="lec"></div>
-<div class="row" style="margin-top:12px">
-<button id="prev" class="sec">◀ Back</button>
-<button id="pp">Pause</button>
-<button id="next" class="sec">Next ▶</button>
-<button id="quiz" class="sec">Quick check</button>
+ <div class="card"><h3>Session</h3>
+  <div class="stats"><div><b id="clock">0:00</b><span>time studied</span></div><div><b id="left">–</b><span>left in section</span></div><div><b id="done">0</b><span>sections done</span></div><div><b id="words">0</b><span>words heard</span></div></div>
+ </div>
+
+ <div class="card hide" id="secs"><h3>Sections</h3><div id="chips"></div></div>
+
+ <div class="card hide" id="tools"><h3>Ask the lecturer</h3>
+  <input type="text" id="ask" placeholder="Ask about this section…">
+  <div class="two"><button id="askb" class="sec">Ask</button><button id="quiz" class="sec">Quick check</button></div>
+  <div id="ansbox" class="ans hide"></div><div id="qa"></div>
+ </div>
+</aside>
+
+<section class="stage">
+ <div class="board">
+  <div class="bhead"><span id="pos">Ready when you are</span><span id="today"></span></div>
+  <div class="pb"><i id="pb"></i></div>
+  <div id="lec">Add your notes and press <b>Start lecture</b>. I’ll write and explain here like a lecturer at the board.</div>
+  <div class="tray">
+   <button id="prev" class="sec">◀ Back</button><button id="pp">Pause</button><button id="next" class="sec">Next ▶</button>
+  </div>
+ </div>
+ <p class="msg">The natural AI voices need internet. If one is unavailable, the page switches to your device’s voice automatically.</p>
+</section>
 </div>
-<div id="qa" class="q"></div>
-<div style="margin-top:14px">
-<input type="text" id="ask" placeholder="Ask the lecturer a question about this section…">
-<button id="askb" class="sec">Ask</button>
-<div id="ansbox" class="ans hide"></div>
-</div>
-</div>
-</main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
 <script>
 (function(){
 var $=function(i){return document.getElementById(i)};
-var sample=null, chunks=[], idx=0, lectures={}, sents=[], si=0, paused=false, token=0, synth=window.speechSynthesis;
+var API="/api/lecture", TTS="/api/tts", chunks=[], idx=0, lectures={}, units=[], spans=[], si=0, paused=true, token=0, typer=null, started=false, secs=0, doneSet={}, wordsHeard=0, synth=window.speechSynthesis, bvoices=[], ctx=null, curSrc=null, ttsCache={}, gFail=false, warned=false;
+function noop(){}
 
-// Same-site API route on Vercel
-var WORKER_URL="/api/lecture";
-sample=async function(prompt){
-  var r=await fetch(WORKER_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:prompt})});
+async function ai(prompt){
+  var r=await fetch(API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:prompt})});
   var d=await r.json().catch(function(){return {}});
-  if(!r.ok||!d.text) throw {code:"failed",message:(d.error||"AI request failed")+" | "+JSON.stringify(d.details||"")+" | status "+r.status};
-  return {text:d.text};
-};
-sample.json=async function(prompt){
-  var r=await sample(prompt);
-  return JSON.parse(r.text.replace(/```json|```/g,"").trim());
-};
-
+  if(!r.ok||!d.text) throw {message:(d.error||"AI request failed")+" | "+JSON.stringify(d.details||"")+" | status "+r.status};
+  return d.text;
+}
+function clean(t){return t.replace(/[*#_`\[\]]/g,"").replace(/[—–]/g,", ").trim()}
 function setSt(m){$("st").textContent=m||""}
+$("today").textContent=new Date().toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"});
 
-// ---- reading files
+// ---- voices
+function loadVoices(){
+  var sel=$("voice"), keep=sel.value; sel.innerHTML="";
+  var g=document.createElement("optgroup"); g.label="Natural AI voices (online)";
+  ["Kore","Charon","Aoede","Puck","Orus","Leda"].forEach(function(n){var o=document.createElement("option");o.value="g:"+n;o.textContent=n;g.appendChild(o)}); sel.appendChild(g);
+  if(synth){
+    var v=synth.getVoices().filter(function(x){return /^en/i.test(x.lang)});
+    var score=function(x){var s=0,n=x.name+" "+x.lang;
+      if(/premium|enhanced|natural|neural|online/i.test(n))s+=5; if(/google/i.test(n))s+=3; if(/en[-_](NG|GB|ZA|US)/i.test(x.lang))s+=1;
+      if(/siri|samantha|daniel|serena|karen|moira|ava|allison|oliver/i.test(n))s+=2;
+      if(/compact|novelty|bad|good news|bells|whisper|zarvox|trinoids/i.test(n))s-=6; return s;};
+    v.sort(function(a,b){return score(b)-score(a)}); bvoices=v;
+    var b=document.createElement("optgroup"); b.label="Voices on this device (offline)";
+    v.forEach(function(x,i){var o=document.createElement("option");o.value="b:"+i;o.textContent=x.name+" ("+x.lang+")";b.appendChild(o)}); sel.appendChild(b);
+  }
+  if(keep) sel.value=keep;
+}
+loadVoices(); if(synth) synth.onvoiceschanged=loadVoices;
+function mode(){return $("voice").value.indexOf("g:")===0?"g":"b"}
+function gVoice(){return $("voice").value.slice(2)}
+function pace(){var r=$("rate").value;return r==="0.78"?"very slowly and calmly":r==="0.98"?"at a natural conversational pace":"at a relaxed, unhurried pace"}
+function mkUtt(text){var u=new SpeechSynthesisUtterance(text);var v=mode()==="b"?bvoices[parseInt($("voice").value.slice(2))]:bvoices[0];if(v){u.voice=v;u.lang=v.lang;}u.rate=parseFloat($("rate").value);u.pitch=1;return u}
+
+// ---- Gemini speech (via /api/tts)
+function pcm(b64,rate){
+  var bin=atob(b64), n=bin.length>>1, buf=ctx.createBuffer(1,n,rate), ch=buf.getChannelData(0);
+  for(var i=0;i<n;i++){var v=bin.charCodeAt(2*i)|(bin.charCodeAt(2*i+1)<<8); if(v>=32768)v-=65536; ch[i]=v/32768;} return buf;
+}
+function ttsGet(text){
+  var key=gVoice()+"|"+$("rate").value+"|"+text;
+  if(!ttsCache[key]) ttsCache[key]=fetch(TTS,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:text,voice:gVoice(),pace:pace()})})
+    .then(async function(r){var d=await r.json().catch(function(){return {}}); if(!r.ok||!d.audio) throw new Error(d.error||("status "+r.status)); return pcm(d.audio,d.rate||24000);})
+    .catch(function(e){delete ttsCache[key];throw e;});
+  return ttsCache[key];
+}
+function stopAll(){
+  token++; clearInterval(typer);
+  if(curSrc){try{curSrc.onended=null;curSrc.stop()}catch(e){} curSrc=null;}
+  if(ctx&&ctx.state==="suspended") ctx.resume();
+  if(synth) synth.cancel();
+}
+
+// ---- files
 $("f").addEventListener("change",async function(e){
-  var file=e.target.files[0]; if(!file) return;
-  $("fn").textContent=file.name; setSt("Reading file…");
-  try{
-    var n=file.name.toLowerCase(), txt="";
-    if(n.endsWith(".pdf")){
-      pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  var file=e.target.files[0]; if(!file) return; $("fn").textContent=file.name; setSt("Reading file…");
+  try{var n=file.name.toLowerCase(),txt="";
+    if(n.endsWith(".pdf")){pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
       var pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
       for(var p=1;p<=pdf.numPages;p++){var pg=await pdf.getPage(p);var c=await pg.getTextContent();txt+=c.items.map(function(i){return i.str}).join(" ")+"\n\n";}
-    }else if(n.endsWith(".docx")){
-      txt=(await mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()})).value;
-    }else{txt=await file.text();}
-    if(txt.trim().length<30) throw new Error("empty");
-    $("t").value=txt.trim(); setSt("File loaded. Press Start lecture.");
-  }catch(err){setSt("I couldn’t read that file. Please copy the text and paste it in the box instead.");}
+    }else if(n.endsWith(".docx")){txt=(await mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()})).value;}
+    else txt=await file.text();
+    if(txt.trim().length<30) throw 0; $("t").value=txt.trim(); setSt("File loaded. Press Start lecture.");
+  }catch(err){setSt("I couldn’t read that file. Please paste the text instead.");}
 });
-
-// ---- split into sections
 function split(text){
-  var paras=text.replace(/\r/g,"").split(/\n\s*\n|\n(?=[A-Z0-9][^\n]{0,60}\n)/), out=[], cur="";
-  paras.forEach(function(p){
-    p=p.trim(); if(!p) return;
-    if((cur+" "+p).length>2200 && cur){out.push(cur);cur=p;} else cur=cur?cur+"\n\n"+p:p;
-  });
-  if(cur) out.push(cur);
-  return out.slice(0,40);
+  var paras=text.replace(/\r/g,"").split(/\n\s*\n|\n(?=[A-Z0-9][^\n]{0,60}\n)/),out=[],cur="";
+  paras.forEach(function(p){p=p.trim();if(!p)return;if((cur+" "+p).length>2200&&cur){out.push(cur);cur=p;}else cur=cur?cur+"\n\n"+p:p;});
+  if(cur) out.push(cur); return out.slice(0,40);
 }
-
 async function lecture(i){
   if(lectures[i]) return lectures[i];
-  var prompt="You are a warm, clear university lecturer teaching students. Explain the following section of notes out loud as a spoken lecture. Rules: plain spoken English, no bullet points, no markdown, no headings. Explain every concept simply, give one short everyday example (Nigerian student context where it fits), and end with a one-sentence recap. Keep it about 150 to 250 words. Do not read the notes word for word.\n\nNOTES:\n"+chunks[i];
-  var r=await sample(prompt,{});
-  lectures[i]=r.text.replace(/[*#_`]/g,"").trim();
-  return lectures[i];
+  var p="You are a warm, friendly university lecturer speaking to students in a lecture hall. Write exactly what you would SAY out loud for the following section of notes. Rules: natural spoken English with short sentences; a few conversational touches like 'Now,' 'So,' or 'Think about it this way'; no bullet points, markdown, headings, brackets or dashes; say abbreviations in full the first time; explain every concept simply with one short everyday example (Nigerian student context where it fits); finish with a one-sentence recap. About 150 to 250 words in 2 to 4 short paragraphs separated by a blank line. Do not read the notes word for word.\n\nNOTES:\n"+chunks[i];
+  lectures[i]=clean(await ai(p)); return lectures[i];
 }
 
-// ---- speaking with read-along
-function sentences(t){return t.match(/[^.!?\n]+[.!?]*\s*/g)||[t]}
-function speakFrom(k){
-  synth.cancel(); var my=++token; si=k;
-  (function next(){
-    if(my!==token) return;
-    if(si>=sents.length){ if(idx<chunks.length-1){idx++;show(true);} else {$("pp").textContent="Done";} return; }
-    var spans=$("lec").children; for(var j=0;j<spans.length;j++) spans[j].className=(j===si?"on":"");
-    if(spans[si]) spans[si].scrollIntoView({block:"nearest",behavior:"smooth"});
-    var u=new SpeechSynthesisUtterance(sents[si]); u.rate=parseFloat($("rate").value);
-    u.onend=function(){ if(my===token && !paused){si++;next();} };
-    u.onerror=function(){ if(my===token && !paused){si++;next();} };
-    synth.speak(u);
-  })();
+// ---- board
+function sentencesOf(t){
+  var out=[]; t.split(/\n\s*\n/).forEach(function(par){
+    var m=par.trim().match(/[^.!?]+[.!?]*\s*/g)||[par]; m.forEach(function(s,i){out.push(i===m.length-1?s.trim()+"\n\n":s)});
+  }); return out;
 }
+function paragraphsOf(t){return t.split(/\n\s*\n/).map(function(p){return p.trim()}).filter(Boolean).map(function(p){return p+"\n\n"})}
+function paint(k){ spans.forEach(function(sp,i){sp.textContent=i<k?units[i]:"";sp.className="";}); }
+function speakFrom(k){ stopAll(); paused=false; $("pp").textContent="Pause"; si=k; paint(k); run(token); }
 
-async function show(autoplay){
-  token++; synth.cancel(); paused=false; $("pp").textContent="Pause";
-  $("qa").innerHTML=""; $("ansbox").className="ans hide";
-  $("pos").textContent="Section "+(idx+1)+" of "+chunks.length;
-  $("pb").style.width=((idx)/chunks.length*100)+"%";
-  $("lec").textContent="Preparing the lecture…"; $("prev").disabled=idx===0; $("next").disabled=idx>=chunks.length-1;
+function browserSpeak(say,text,span,after){
+  var rate=parseFloat($("rate").value), est=Math.max(900,say.length*72/rate), step=Math.max(1,Math.ceil(text.length/(est/40))), n=0;
+  clearInterval(typer); typer=setInterval(function(){n=Math.min(text.length,n+step);span.textContent=text.slice(0,n);if(n>=text.length)clearInterval(typer);},40);
+  if(!synth){setTimeout(after,est);return;}
+  var u=mkUtt(say); u.onend=u.onerror=function(e){ if(e&&(e.error==="interrupted"||e.error==="canceled"))return; after(); }; synth.speak(u);
+}
+function playBuf(buf,my,text,span,after){
+  var src=ctx.createBufferSource(); src.buffer=buf; src.connect(ctx.destination); var t0=ctx.currentTime; curSrc=src;
+  src.onended=function(){ if(my===token) after(); }; src.start();
+  clearInterval(typer); typer=setInterval(function(){var p=Math.min(1,(ctx.currentTime-t0)/buf.duration*1.04);span.textContent=text.slice(0,Math.ceil(p*text.length));},50);
+}
+function run(my){
+  if(my!==token) return;
+  if(si>=units.length){ doneSet[idx]=true; renderChips(); $("done").textContent=Object.keys(doneSet).length; $("pp").textContent="Replay";
+    if(idx<chunks.length-1){setTimeout(function(){if(my===token){idx++;show(true);}},1500);} return; }
+  var text=units[si], span=spans[si], say=text.trim(), fin=false, g=mode()==="g"&&!gFail&&ctx;
+  spans.forEach(function(s){s.classList.remove("on")}); span.className="on"; span.scrollIntoView({block:"nearest",behavior:"smooth"});
+  function after(){ if(fin||my!==token) return; fin=true; clearInterval(typer); curSrc=null; span.textContent=text; span.classList.remove("on");
+    wordsHeard+=say.split(/\s+/).length; $("words").textContent=wordsHeard; si++;
+    setTimeout(function(){run(my)}, g?600:(/\n$/.test(text)?900:(/\?$/.test(say)?550:380))); }
+  if(g){
+    span.textContent="…";
+    ttsGet(say).then(function(buf){
+      if(my!==token) return; playBuf(buf,my,text,span,after);
+      if(units[si+1]) ttsGet(units[si+1].trim()).catch(noop); // prepare next paragraph
+    }).catch(function(e){
+      if(my!==token) return; gFail=true;
+      setSt("Natural voice unavailable ("+(e&&e.message?e.message:"error")+"). Using your device voice instead.");
+      browserSpeak(say,text,span,after);
+    });
+  } else browserSpeak(say,text,span,after);
+}
+function renderChips(){
+  $("chips").innerHTML=""; chunks.forEach(function(_,i){var b=document.createElement("button");b.className="chip"+(i===idx?" act":"")+(doneSet[i]?" done":"");b.textContent=(i+1);b.onclick=function(){idx=i;show(true)};$("chips").appendChild(b);});
+}
+async function show(auto){
+  stopAll(); paused=false; $("pp").textContent="Pause"; $("qa").innerHTML=""; $("ansbox").className="ans hide";
+  $("pos").textContent="Section "+(idx+1)+" of "+chunks.length; $("pb").style.width=(idx/chunks.length*100)+"%"; renderChips();
+  $("prev").disabled=idx===0; $("next").disabled=idx>=chunks.length-1; $("lec").textContent="Getting the lecture ready…"; $("left").textContent="–";
   var me=idx;
-  try{
-    var t=await lecture(me); if(me!==idx) return;
-    sents=sentences(t); $("lec").innerHTML="";
-    sents.forEach(function(s){var sp=document.createElement("span");sp.textContent=s;$("lec").appendChild(sp);});
-    if(autoplay!==false) speakFrom(0);
-    if(idx<chunks.length-1) lecture(idx+1).catch(function(){}); // prepare next one
-  }catch(err){
-    $("lec").textContent="Sorry, I couldn’t prepare this section. Details: "+(err&&err.message?err.message:String(err));
-  }
+  try{ var t=await lecture(me); if(me!==idx) return;
+    units=mode()==="g"?paragraphsOf(t):sentencesOf(t); $("lec").innerHTML=""; spans=units.map(function(){var sp=document.createElement("span");$("lec").appendChild(sp);return sp;});
+    spans.forEach(function(sp,i){sp.onclick=function(){speakFrom(i)}});
+    if(idx<chunks.length-1) lecture(idx+1).catch(noop);
+    if(auto!==false) speakFrom(0);
+  }catch(err){$("lec").textContent="Sorry, I couldn’t prepare this section. Details: "+(err&&err.message?err.message:String(err));}
 }
 
 $("go").addEventListener("click",function(){
-  var text=$("t").value.trim();
-  if(text.length<30){setSt("Please add some notes first.");return;}
-  if(!sample){setSt("AI is not available in this view.");return;}
-  if(!synth){setSt("This browser can’t speak aloud. Try Chrome or Safari.");}
-  chunks=split(text); idx=0; lectures={};
-  $("play").className="card"; setSt(chunks.length+" section(s) found.");
-  show(true);
+  var text=$("t").value.trim(); if(text.length<30){setSt("Please add some notes first.");return;}
+  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)(); ctx.resume(); gFail=false;
+  chunks=split(text); idx=0; lectures={}; doneSet={}; wordsHeard=0; secs=0; started=true; document.body.classList.add("started");
+  $("secs").className="card"; $("tools").className="card"; $("done").textContent=0; $("words").textContent=0; setSt(chunks.length+" section(s) found.");
+  show(true); $("lec").scrollIntoView({behavior:"smooth",block:"start"});
 });
+$("voice").addEventListener("change",function(){gFail=false;setSt("");if(started&&lectures[idx])show(true);});
+$("rate").addEventListener("change",function(){if(started&&lectures[idx])show(true);});
 $("pp").addEventListener("click",function(){
-  if($("pp").textContent==="Done"){idx=0;show(true);return;}
-  if(paused){paused=false;$("pp").textContent="Pause";speakFrom(si);}
-  else{paused=true;token++;synth.cancel();$("pp").textContent="Resume";}
+  if(!started) return;
+  if($("pp").textContent==="Replay"){show(true);return;}
+  if(mode()==="g"&&curSrc&&ctx){
+    if(ctx.state==="running"){ctx.suspend();paused=true;$("pp").textContent="Resume";}
+    else{ctx.resume();paused=false;$("pp").textContent="Pause";}
+    return;
+  }
+  if(paused){speakFrom(si);} else {paused=true;stopAll();$("pp").textContent="Resume";}
 });
-$("next").addEventListener("click",function(){if(idx<chunks.length-1){idx++;show(true);}});
-$("prev").addEventListener("click",function(){if(idx>0){idx--;show(true);}});
-$("lec").addEventListener("click",function(e){
-  var sp=e.target.closest("span"); if(!sp) return;
-  var k=Array.prototype.indexOf.call($("lec").children,sp); paused=false; $("pp").textContent="Pause"; speakFrom(k);
-});
+$("next").onclick=function(){if(idx<chunks.length-1){idx++;show(true)}};
+$("prev").onclick=function(){if(idx>0){idx--;show(true)}};
 
-// ---- quick check
+setInterval(function(){ if(!started||paused) return; secs++; $("clock").textContent=Math.floor(secs/60)+":"+String(secs%60).padStart(2,"0");
+  if(units.length){var total=units.join("").length,before=units.slice(0,si).join("").length,rate=parseFloat($("rate").value),rem=Math.max(0,(total-before)*0.072/rate);
+    $("left").textContent=rem<60?Math.round(rem)+"s":Math.round(rem/60)+" min";}
+},1000);
+
+// ---- quick check + ask
+function pauseNow(){stopAll();paused=true;$("pp").textContent="Resume";}
+function speakText(a){
+  if(mode()==="g"&&!gFail&&ctx){
+    ttsGet(a.slice(0,1700)).then(function(buf){var s=ctx.createBufferSource();s.buffer=buf;s.connect(ctx.destination);s.start();})
+      .catch(function(){gFail=true;if(synth)synth.speak(mkUtt(a));});
+  } else if(synth) synth.speak(mkUtt(a));
+}
 $("quiz").addEventListener("click",async function(){
-  token++; synth.cancel(); paused=true; $("pp").textContent="Resume";
-  $("qa").textContent="Making questions…";
-  try{
-    var q=await sample.json("From this lecture, write 2 short questions that test understanding (not memorisation of wording). Return ONLY JSON: [{\"q\":\"...\",\"a\":\"short answer\"}].\n\nLECTURE:\n"+lectures[idx],{});
-    $("qa").innerHTML="";
-    q.forEach(function(x,n){
-      var d=document.createElement("div"); d.style.marginTop="10px";
-      var p=document.createElement("div"); p.textContent=(n+1)+". "+x.q;
-      var b=document.createElement("button"); b.className="sec"; b.textContent="Show answer";
-      var a=document.createElement("div"); a.className="ans hide"; a.textContent=x.a;
-      b.onclick=function(){a.className="ans";};
-      d.appendChild(p);d.appendChild(b);d.appendChild(a);$("qa").appendChild(d);
-    });
-  }catch(err){$("qa").textContent="Couldn’t make questions. Try again.";}
+  if(!lectures[idx]) return; pauseNow(); $("qa").textContent="Making questions…";
+  try{var q=JSON.parse(clean(await ai("From this lecture write 2 short questions that test understanding, not memorising wording. Return ONLY JSON like [{\"q\":\"...\",\"a\":\"short answer\"}].\n\nLECTURE:\n"+lectures[idx])).replace(/```json|```/g,""));
+    $("qa").innerHTML=""; q.forEach(function(x,n){var d=document.createElement("div");d.className="qq";var p=document.createElement("div");p.textContent=(n+1)+". "+x.q;
+      var b=document.createElement("button");b.className="sec";b.style.marginTop="6px";b.textContent="Show answer";var a=document.createElement("div");a.className="ans hide";a.textContent=x.a;
+      b.onclick=function(){a.className="ans"};d.appendChild(p);d.appendChild(b);d.appendChild(a);$("qa").appendChild(d);});
+  }catch(e){$("qa").textContent="Couldn’t make questions. Try again.";}
 });
-
-// ---- ask a question
 $("askb").addEventListener("click",async function(){
-  var q=$("ask").value.trim(); if(!q) return;
-  token++; synth.cancel(); paused=true; $("pp").textContent="Resume";
-  var box=$("ansbox"); box.className="ans"; box.textContent="Thinking…";
-  try{
-    var r=await sample("You are a friendly lecturer answering a student's question. Answer simply in under 120 words, plain text, based on these notes.\n\nNOTES:\n"+chunks[idx]+"\n\nQUESTION: "+q,{});
-    box.textContent=r.text.replace(/[*#_`]/g,"");
-    if(synth){var u=new SpeechSynthesisUtterance(box.textContent);u.rate=parseFloat($("rate").value);synth.speak(u);}
-  }catch(err){box.textContent="Couldn’t answer that. Try again.";}
+  var q=$("ask").value.trim(); if(!q||!chunks[idx]) return; pauseNow(); var box=$("ansbox"); box.className="ans"; box.textContent="Thinking…";
+  try{var a=clean(await ai("You are a friendly lecturer answering a student's question. Answer simply in under 120 words, plain spoken text, based on these notes.\n\nNOTES:\n"+chunks[idx]+"\n\nQUESTION: "+q));
+    box.textContent=a; speakText(a);
+  }catch(e){box.textContent="Couldn’t answer that. Try again.";}
 });
 })();
 </script>

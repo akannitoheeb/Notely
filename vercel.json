@@ -1,1 +1,1 @@
-{ "functions": { "api/lecture.js": { "maxDuration": 30 } } }
+{ "functions": { "api/lecture.js": { "maxDuration": 30 }, "api/tts.js": { "maxDuration": 60 } } }
