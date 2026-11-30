@@ -103,7 +103,7 @@ input[type=file]{display:none}
 <script>
 (function(){
 var $=function(i){return document.getElementById(i)};
-var API="/api/lecture", TTS="/api/tts", chunks=[], idx=0, lectures={}, units=[], spans=[], si=0, paused=true, token=0, typer=null, started=false, secs=0, doneSet={}, wordsHeard=0, synth=window.speechSynthesis, bvoices=[], ctx=null, curSrc=null, ttsCache={}, gFail=0, warned=false, kBad=false, kPromise=null, kQueue=Promise.resolve(), kCache={};
+var API="/api/lecture", TTS="/api/tts", chunks=[], idx=0, lectures={}, units=[], spans=[], si=0, paused=true, token=0, typer=null, started=false, secs=0, doneSet={}, wordsHeard=0, synth=window.speechSynthesis, bvoices=[], ctx=null, curSrc=null, ttsCache={}, gFail=0, warned=false, kBad=false, kReady=false, kPromise=null, kQueue=Promise.resolve(), kCache={};
 function noop(){}
 var wl=null, ended=false;
 async function keepAwake(){
@@ -138,9 +138,9 @@ $("today").textContent=new Date().toLocaleDateString(undefined,{weekday:"short",
 function loadVoices(){
   var sel=$("voice"), keep=sel.value; sel.innerHTML="";
   var k=document.createElement("optgroup"); k.label="On-device AI voices (free, unlimited)";
-  [["af_heart","Heart (woman, US)"],["af_bella","Bella (woman, US)"],["af_nicole","Nicole (woman, soft)"],["bf_emma","Emma (woman, UK)"],["am_michael","Michael (man, US)"],["am_adam","Adam (man, US)"],["bm_george","George (man, UK)"],["bm_daniel","Daniel (man, UK)"]].forEach(function(n){var o=document.createElement("option");o.value="k:"+n[0];o.textContent=n[1];k.appendChild(o)}); sel.appendChild(k);
+  [["af_heart","Heart (woman, US)"],["af_bella","Bella (woman, US)"],["af_nicole","Nicole (woman, soft)"],["bf_emma","Emma (woman, UK)"],["am_michael","Michael (man, US)"],["am_adam","Adam (man, US)"],["bm_george","George (man, UK)"],["bm_daniel","Daniel (man, UK)"]].forEach(function(n){var o=document.createElement("option");o.value="k:"+n[0];o.textContent=n[1];k.appendChild(o)});
   var g=document.createElement("optgroup"); g.label="Gemini AI voices (online, daily limit)";
-  ["Kore","Charon","Aoede","Puck","Orus","Leda"].forEach(function(n){var o=document.createElement("option");o.value="g:"+n;o.textContent=n;g.appendChild(o)}); sel.appendChild(g);
+  ["Kore","Charon","Aoede","Puck","Orus","Leda"].forEach(function(n){var o=document.createElement("option");o.value="g:"+n;o.textContent=n;g.appendChild(o)}); sel.appendChild(g); sel.appendChild(k);
   if(synth){
     var v=synth.getVoices().filter(function(x){return /^en/i.test(x.lang)});
     var score=function(x){var s=0,n=x.name+" "+x.lang;
@@ -168,14 +168,15 @@ function ttsGet(text){
   var key=gVoice()+"|"+$("rate").value+"|"+text;
   if(!ttsCache[key]) ttsCache[key]=(async function(){
     var err;
-    for(var a=0;a<3;a++){
+    for(var a=0;a<2;a++){
       try{
-        var r=await fetch(TTS,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:text,voice:gVoice(),pace:pace()})});
+        var ac=new AbortController(), to=setTimeout(function(){ac.abort()},22000);
+        var r=await fetch(TTS,{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({text:text,voice:gVoice(),pace:pace()})}); clearTimeout(to);
         var d=await r.json().catch(function(){return {}});
         if(r.ok&&d.audio) return pcm(d.audio,d.rate||24000);
         err=new Error(d.error||("status "+r.status)); if(r.status===429||/quota/i.test(err.message)){err.quota=true;break;}
       }catch(e){err=e;}
-      if(a<2) await new Promise(function(res){setTimeout(res,3500*(a+1))});
+      if(a<1) await new Promise(function(res){setTimeout(res,3000)});
     }
     delete ttsCache[key]; throw err;
   })();
@@ -186,7 +187,7 @@ function kLoad(){
   if(!kPromise) kPromise=(async function(){
     setSt("Loading the on-device voice. The first time downloads about 90 MB, so please wait…");
     var mod=await import("https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js");
-    var tts=await mod.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:"q8",device:"wasm"});
+    var tts=await mod.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:"q8",device:"wasm",progress_callback:function(p){if(p&&p.status==="progress"&&typeof p.progress==="number")setSt("Downloading the on-device voice… "+Math.round(p.progress)+"% (one time only, about 90 MB)");}});
     setSt(""); return tts;
   })().catch(function(e){kPromise=null;throw e;});
   return kPromise;
@@ -207,11 +208,19 @@ function kGet(text){
   return kCache[key];
 }
 // Order of engines: chosen voice -> on-device voice -> your device's built-in voice
+function gOk(){return Date.now()>gFail&&!!ctx}
+function kKick(){ // load the on-device voice in the background, never blocking the lecture
+  if(kPromise||kBad||kReady) return;
+  kLoad().then(function(){kReady=true;setSt("On-device voice is ready. Switching to it.");})
+    .catch(function(e){kBad=true;setSt("The on-device voice couldn’t load ("+(e&&e.message?String(e.message).slice(0,100):"error")+"). Using other voices.");});
+}
 function engine(){
   var m=mode();
-  if(m==="g"&&Date.now()>gFail&&ctx) return "g";
-  if((m==="g"||m==="k")&&!kBad&&ctx) return "k";
-  return "b";
+  if(m==="b"||!ctx) return "b";
+  if(m==="k"&&kReady&&!kBad) return "k";
+  if(m==="g"&&gOk()) return "g";
+  if(!kBad){ kKick(); if(kReady) return "k"; }
+  return (m==="k"&&gOk())?"g":"b";
 }
 function aiGet(text,eng){return eng==="g"?ttsGet(text):kGet(text)}
 function stopAll(){
@@ -240,7 +249,8 @@ function split(text){
 }
 async function lecture(i){
   if(lectures[i]) return lectures[i];
-  var p="You are a warm, friendly university lecturer speaking to students in a lecture hall. Write exactly what you would SAY out loud for the following section of notes. Rules: natural spoken English with short sentences; a few conversational touches like 'Now,' 'So,' or 'Think about it this way'; no bullet points, markdown, headings, brackets or dashes; say abbreviations in full the first time; explain every concept simply with one short everyday example (Nigerian student context where it fits); finish with a one-sentence recap. About 150 to 250 words in 2 to 4 short paragraphs separated by a blank line. Do not read the notes word for word.\n\nNOTES:\n"+chunks[i];
+  var hr=new Date().getHours(), part=hr<12?"morning":hr<17?"afternoon":hr<21?"evening":"night", greet=i===0?"Start with one short, natural greeting that fits the time of day. For this student it is currently "+part+", so say \"Good "+(part==="night"?"evening":part)+"\" or a simple \"Hello\", and never greet with the wrong time of day. ":"Do NOT greet the class or say good morning, afternoon or evening, because the lecture is already in progress; continue naturally from the previous section. ";
+  var p="You are a warm, friendly university lecturer speaking to students in a lecture hall. Write exactly what you would SAY out loud for the following section of notes. Rules: "+greet+"natural spoken English with short sentences; a few conversational touches like 'Now,' 'So,' or 'Think about it this way'; no bullet points, markdown, headings, brackets or dashes; say abbreviations in full the first time; explain every concept simply with one short everyday example (Nigerian student context where it fits); finish with a one-sentence recap. About 150 to 250 words in 2 to 4 short paragraphs separated by a blank line. Do not read the notes word for word.\n\nNOTES:\n"+chunks[i];
   lectures[i]=clean(await ai(p)); return lectures[i];
 }
 
@@ -277,7 +287,7 @@ function run(my){
   function attempt(){
     var eng=engine();
     if(eng==="b"){ browserSpeak(say,text,span,after); return; }
-    span.textContent="…";
+    span.textContent="Preparing voice…";
     aiGet(say,eng).then(function(buf){
       if(my!==token) return; playBuf(buf,my,text,span,after);
       if(units[si+1]) aiGet(units[si+1].trim(),eng).catch(noop); // prepare next paragraph
