@@ -30,7 +30,7 @@ module.exports = async (req, res) => {
             speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
           },
         }),
-        signal: AbortSignal.timeout(25000),
+        signal: AbortSignal.timeout(15000),
       });
       const d = await r.json();
       const part = (d.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData);
