@@ -99,10 +99,15 @@ var API="/api/lecture", TTS="/api/tts", chunks=[], idx=0, lectures={}, units=[],
 function noop(){}
 
 async function ai(prompt){
-  var r=await fetch(API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:prompt})});
-  var d=await r.json().catch(function(){return {}});
-  if(!r.ok||!d.text) throw {message:(d.error||"AI request failed")+" | "+JSON.stringify(d.details||"")+" | status "+r.status};
-  return d.text;
+  var last;
+  for(var a=0;a<2;a++){
+    var r=await fetch(API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:prompt})});
+    var d=await r.json().catch(function(){return {}});
+    if(r.ok&&d.text) return d.text;
+    last={message:(d.error||"AI request failed")+" | "+JSON.stringify(d.details||"")+" | status "+r.status};
+    if(r.status<500) break;
+  }
+  throw last;
 }
 function clean(t){return t.replace(/[*#_`\[\]]/g,"").replace(/[—–]/g,", ").trim()}
 function setSt(m){$("st").textContent=m||""}
