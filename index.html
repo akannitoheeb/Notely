@@ -44,6 +44,13 @@ input[type=file]{display:none}
 .hide{display:none}
 #qa .qq{margin-top:10px}
 @media(max-width:820px){.app{grid-template-columns:1fr}body.started .stage{order:-1}#lec{font-size:20px}}
+.qz{white-space:normal;font:400 20px/1.5 Kalam,"Comic Sans MS",cursive}
+.qmeta{font:600 13px system-ui,sans-serif;opacity:.6;margin-bottom:6px}
+.qtext{font-size:26px;line-height:1.4;margin-bottom:12px}
+.qin{width:100%;min-height:80px;font:17px system-ui,sans-serif;padding:10px;border-radius:10px;border:2px dashed color-mix(in srgb,var(--inkc) 40%,transparent);background:transparent;color:var(--inkc)}
+.qrow{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.qfb{margin-top:6px;font-size:21px}
+.qfb.CORRECT{color:#2e9e5b}.qfb.INCORRECT{color:#d2543f}.qfb.PARTLY{color:#c98a14}
 </style>
 </head>
 <body>
@@ -73,7 +80,7 @@ input[type=file]{display:none}
 
  <div class="card hide" id="tools"><h3>Ask the lecturer</h3>
   <input type="text" id="ask" placeholder="Ask about this section…">
-  <div class="two"><button id="askb" class="sec">Ask</button><button id="quiz" class="sec">Quick check</button></div>
+  <div class="two"><button id="askb" class="sec">Ask</button><button id="quiz" class="sec">🔊 Quiz me</button></div>
   <div id="ansbox" class="ans hide"></div><div id="qa"></div>
  </div>
 </aside>
@@ -238,7 +245,7 @@ function renderChips(){
   $("chips").innerHTML=""; chunks.forEach(function(_,i){var b=document.createElement("button");b.className="chip"+(i===idx?" act":"")+(doneSet[i]?" done":"");b.textContent=(i+1);b.onclick=function(){idx=i;show(true)};$("chips").appendChild(b);});
 }
 async function show(auto){
-  stopAll(); paused=false; $("pp").textContent="Pause"; $("qa").innerHTML=""; $("ansbox").className="ans hide";
+  stopAll(); inQuiz=false; paused=false; $("pp").textContent="Pause"; $("qa").innerHTML=""; $("ansbox").className="ans hide";
   $("pos").textContent="Section "+(idx+1)+" of "+chunks.length; $("pb").style.width=(idx/chunks.length*100)+"%"; renderChips();
   $("prev").disabled=idx===0; $("next").disabled=idx>=chunks.length-1; stick=true; $("lec").scrollTop=0; $("lec").textContent="Getting the lecture ready…"; $("left").textContent="–";
   var me=idx;
@@ -260,7 +267,7 @@ $("go").addEventListener("click",function(){
 $("voice").addEventListener("change",function(){gFail=false;setSt("");if(started&&lectures[idx])show(true);});
 $("rate").addEventListener("change",function(){if(started&&lectures[idx])show(true);});
 $("pp").addEventListener("click",function(){
-  if(!started) return;
+  if(!started||inQuiz) return;
   if($("pp").textContent==="Replay"){show(true);return;}
   if(mode()==="g"&&curSrc&&ctx){
     if(ctx.state==="running"){ctx.suspend();paused=true;$("pp").textContent="Resume";}
@@ -279,20 +286,66 @@ setInterval(function(){ if(!started||paused) return; secs++; $("clock").textCont
 
 // ---- quick check + ask
 function pauseNow(){stopAll();paused=true;$("pp").textContent="Resume";}
-function speakText(a){
+var inQuiz=false, qz=null;
+function browserSay(a,cb){ if(!synth){if(cb)cb();return;} var u=mkUtt(a); u.onend=function(){if(cb)cb();}; synth.speak(u); }
+function speakText(a,cb){
+  stopAll();
   if(mode()==="g"&&!gFail&&ctx){
-    ttsGet(a.slice(0,1700)).then(function(buf){var s=ctx.createBufferSource();s.buffer=buf;s.connect(ctx.destination);s.start();})
-      .catch(function(){gFail=true;if(synth)synth.speak(mkUtt(a));});
-  } else if(synth) synth.speak(mkUtt(a));
+    var my=token;
+    ttsGet(a.slice(0,1700)).then(function(buf){ if(my!==token) return; var s=ctx.createBufferSource(); s.buffer=buf; s.connect(ctx.destination); curSrc=s;
+      s.onended=function(){ if(my===token){curSrc=null; if(cb)cb();} }; s.start(); })
+    .catch(function(){ if(my!==token) return; gFail=true; browserSay(a,cb); });
+  } else browserSay(a,cb);
 }
+function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e;}
+var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+
 $("quiz").addEventListener("click",async function(){
-  if(!lectures[idx]) return; pauseNow(); $("qa").textContent="Making questions…";
-  try{var q=JSON.parse(clean(await ai("From this lecture write 2 short questions that test understanding, not memorising wording. Return ONLY JSON like [{\"q\":\"...\",\"a\":\"short answer\"}].\n\nLECTURE:\n"+lectures[idx])).replace(/```json|```/g,""));
-    $("qa").innerHTML=""; q.forEach(function(x,n){var d=document.createElement("div");d.className="qq";var p=document.createElement("div");p.textContent=(n+1)+". "+x.q;
-      var b=document.createElement("button");b.className="sec";b.style.marginTop="6px";b.textContent="Show answer";var a=document.createElement("div");a.className="ans hide";a.textContent=x.a;
-      b.onclick=function(){a.className="ans"};d.appendChild(p);d.appendChild(b);d.appendChild(a);$("qa").appendChild(d);});
-  }catch(e){$("qa").textContent="Couldn’t make questions. Try again.";}
+  if(!lectures[idx]) return; pauseNow(); inQuiz=true; stick=true;
+  $("pos").textContent="Quiz · Section "+(idx+1); $("lec").scrollTop=0; $("lec").textContent="Making your quiz…";
+  try{
+    var raw=(await ai("From this lecture write 4 short-answer quiz questions that test understanding (mix easy recall with 'why' or 'how' questions). Each answer must be 1 or 2 sentences. Return ONLY JSON like [{\"q\":\"...\",\"a\":\"...\"}].\n\nLECTURE:\n"+lectures[idx])).replace(/```json|```/g,"");
+    var items=JSON.parse(raw.slice(raw.indexOf("["),raw.lastIndexOf("]")+1)); if(!items.length) throw 0;
+    qz={items:items.slice(0,6),i:0,score:0,ans:{}}; renderQ();
+  }catch(e){$("lec").textContent="Sorry, I couldn’t make the quiz. Please press Quiz me again.";}
 });
+function renderQ(){
+  var it=qz.items[qz.i], box=$("lec"); box.innerHTML=""; box.scrollTop=0;
+  var w=el("div","qz"); w.appendChild(el("div","qmeta","Question "+(qz.i+1)+" of "+qz.items.length)); w.appendChild(el("div","qtext",it.q));
+  var ta=el("textarea","qin"); ta.placeholder="Type your answer here…"; w.appendChild(ta);
+  var row=el("div","qrow"), fb=el("div","qfb");
+  function btn(label,cls,fn){var b=el("button",cls,label);b.onclick=fn;row.appendChild(b);return b;}
+  btn("🔊 Hear again","sec",function(){speakText(it.q)});
+  if(SR){var mic=btn("🎤 Speak","sec",function(){
+    try{stopAll(); var r=new SR(); r.lang="en-GB"; r.interimResults=false; mic.textContent="Listening…";
+      r.onresult=function(e){ta.value=(ta.value+" "+e.results[0][0].transcript).trim();};
+      r.onend=function(){mic.textContent="🎤 Speak"}; r.onerror=function(){mic.textContent="🎤 Speak";fb.className="qfb";fb.textContent="I couldn’t hear you. Please type your answer instead.";}; r.start();
+    }catch(e){mic.textContent="🎤 Speak";}
+  });}
+  btn("Check answer","",async function(){
+    var ans=ta.value.trim(); if(!ans){fb.className="qfb";fb.textContent="Type or say your answer first, or tap Show answer.";return;}
+    fb.className="qfb"; fb.textContent="Checking…";
+    try{
+      var t=await ai("You are a kind university lecturer marking a student's spoken-style answer. Question: "+it.q+"\nModel answer: "+it.a+"\nStudent answer: "+ans+"\nReply in plain text, at most 2 short sentences. Start with exactly one word, CORRECT or PARTLY or INCORRECT, then a colon, then brief encouraging feedback that states the right answer if needed.");
+      var m=t.match(/^\s*(CORRECT|PARTLY|INCORRECT)\s*:?\s*/i), v=m?m[1].toUpperCase():"PARTLY", rest=clean(t.replace(/^\s*(CORRECT|PARTLY|INCORRECT)\s*:?\s*/i,""));
+      if(!qz.ans[qz.i]){qz.score+=v==="CORRECT"?1:v==="PARTLY"?0.5:0;qz.ans[qz.i]=true;}
+      var lead=v==="CORRECT"?"Correct. ":v==="PARTLY"?"Almost. ":"Not quite. ";
+      fb.className="qfb "+v; fb.textContent=(v==="CORRECT"?"✓ ":v==="PARTLY"?"≈ ":"✗ ")+lead+rest; speakText(lead+rest);
+    }catch(e){fb.className="qfb";fb.textContent="I couldn’t check that. Please try again.";}
+  });
+  btn("Show answer","sec",function(){qz.ans[qz.i]=true;fb.className="qfb";fb.textContent="Answer: "+it.a;speakText("The answer is: "+it.a);});
+  btn(qz.i<qz.items.length-1?"Next ▶":"Finish","sec",function(){ if(qz.i<qz.items.length-1){qz.i++;renderQ();} else finishQuiz(); });
+  w.appendChild(row); w.appendChild(fb); box.appendChild(w);
+  speakText(it.q);
+}
+function finishQuiz(){
+  var box=$("lec"), n=qz.items.length, sc=qz.score%1?qz.score.toFixed(1):String(qz.score); box.innerHTML=""; box.scrollTop=0;
+  var msg=qz.score>=n*0.75?"Excellent work!":qz.score>=n*0.5?"Good effort. A quick review will help.":"Let’s go over this section again, you’ll get there.";
+  var w=el("div","qz"); w.appendChild(el("div","qmeta","Quiz complete")); w.appendChild(el("div","qtext","You scored "+sc+" out of "+n)); w.appendChild(el("div","",msg));
+  var row=el("div","qrow"); var b1=el("button","","Retry quiz"); b1.onclick=function(){$("quiz").click()}; var b2=el("button","sec","Back to lecture"); b2.onclick=function(){show(true)};
+  row.appendChild(b1); row.appendChild(b2); w.appendChild(row); box.appendChild(w);
+  speakText("Quiz complete. You scored "+sc+" out of "+n+". "+msg);
+}
 $("askb").addEventListener("click",async function(){
   var q=$("ask").value.trim(); if(!q||!chunks[idx]) return; pauseNow(); var box=$("ansbox"); box.className="ans"; box.textContent="Thinking…";
   try{var a=clean(await ai("You are a friendly lecturer answering a student's question. Answer simply in under 120 words, plain spoken text, based on these notes.\n\nNOTES:\n"+chunks[idx]+"\n\nQUESTION: "+q));
