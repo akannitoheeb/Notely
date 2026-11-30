@@ -24,6 +24,7 @@ module.exports = async (req, res) => {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
           body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+          signal: AbortSignal.timeout(17000),
         }
       );
       const d = await r.json();
@@ -41,6 +42,7 @@ module.exports = async (req, res) => {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.GROQ_API_KEY },
         body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }] }),
+        signal: AbortSignal.timeout(9000),
       });
       const d = await r.json();
       const text = d.choices?.[0]?.message?.content || "";
