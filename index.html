@@ -51,6 +51,11 @@ input[type=file]{display:none}
 .qrow{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 .qfb{margin-top:6px;font-size:21px}
 .qfb.CORRECT{color:#2e9e5b}.qfb.INCORRECT{color:#d2543f}.qfb.PARTLY{color:#c98a14}
+.grp{margin:6px 0 14px}
+.grp.hide{display:none}
+.grp.read{border-left:4px solid var(--acc);padding-left:12px}
+.grp.example{background:color-mix(in srgb,var(--inkc) 8%,transparent);border-radius:10px;padding:6px 12px}
+.lab{font:700 12px system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;opacity:.65;margin-bottom:2px}
 </style>
 </head>
 <body>
@@ -63,6 +68,7 @@ input[type=file]{display:none}
   <label class="btn sec" for="f">Upload PDF, Word or TXT</label><input type="file" id="f" accept=".pdf,.docx,.txt,.md">
   <div class="msg" id="fn"></div>
   <textarea id="t" placeholder="…or paste your notes here"></textarea>
+  <div style="margin-top:8px"><div class="msg" style="margin:0 0 3px">Style</div><select id="style"><option value="full">Read my notes, then explain with examples</option><option value="short">Short lecture (summary)</option></select></div>
   <div class="two">
    <div><div class="msg" style="margin:0 0 3px">Voice</div><select id="voice"></select></div>
    <div><div class="msg" style="margin:0 0 3px">Speed</div><select id="rate"><option value="0.78">Very slow</option><option value="0.88" selected>Relaxed</option><option value="0.98">Normal</option></select></div>
@@ -103,7 +109,7 @@ input[type=file]{display:none}
 <script>
 (function(){
 var $=function(i){return document.getElementById(i)};
-var API="/api/lecture", TTS="/api/tts", chunks=[], idx=0, lectures={}, units=[], spans=[], si=0, paused=true, token=0, typer=null, started=false, secs=0, doneSet={}, wordsHeard=0, synth=window.speechSynthesis, bvoices=[], ctx=null, curSrc=null, ttsCache={}, gFail=0, warned=false, kBad=false, kReady=false, kPromise=null, kQueue=Promise.resolve(), kCache={};
+var API="/api/lecture", TTS="/api/tts", chunks=[], idx=0, lectures={}, units=[], spans=[], si=0, paused=true, token=0, typer=null, started=false, secs=0, doneSet={}, wordsHeard=0, synth=window.speechSynthesis, bvoices=[], ctx=null, curSrc=null, ttsCache={}, gFail=0, warned=false, kinds=[], grps=[], fulls={}, qtext={}, kBad=false, kReady=false, kPromise=null, kQueue=Promise.resolve(), kCache={};
 function noop(){}
 var wl=null, ended=false;
 async function keepAwake(){
@@ -242,10 +248,52 @@ $("f").addEventListener("change",async function(e){
     if(txt.trim().length<30) throw 0; $("t").value=txt.trim(); setSt("File loaded. Press Start lecture.");
   }catch(err){setSt("I couldn’t read that file. Please paste the text instead.");}
 });
-function split(text){
-  var paras=text.replace(/\r/g,"").split(/\n\s*\n|\n(?=[A-Z0-9][^\n]{0,60}\n)/),out=[],cur="";
-  paras.forEach(function(p){p=p.trim();if(!p)return;if((cur+" "+p).length>2200&&cur){out.push(cur);cur=p;}else cur=cur?cur+"\n\n"+p:p;});
-  if(cur) out.push(cur); return out.slice(0,40);
+// ---- "Read, explain, example" mode: the original text is always read in full, never summarised
+var LABELS={read:"📖 From your notes",explain:"💡 Explanation",example:"🌍 Example"};
+function splitLong(p,max){
+  if(p.length<=max) return [p];
+  var m=p.match(/[^.!?]+[.!?]*\s*/g)||[p], out=[], cur="";
+  m.forEach(function(s){ if((cur+s).length>max&&cur){out.push(cur.trim());cur=s;}else cur+=s; });
+  if(cur.trim()) out.push(cur.trim()); return out;
+}
+function split(text,max){
+  max=max||2200; var paras=text.replace(/\r/g,"").split(/\n\s*\n|\n(?=[A-Z0-9][^\n]{0,60}\n)/), out=[], cur="";
+  paras.forEach(function(p){p=p.trim();if(!p)return; splitLong(p,max).forEach(function(q){ if((cur+" "+q).length>max&&cur.length>=200){out.push(cur);cur=q;}else cur=cur?cur+"\n\n"+q:q; });});
+  if(cur) out.push(cur); return out.slice(0,60);
+}
+function blocksOf(chunk){
+  var raw=[]; chunk.split(/\n\s*\n/).forEach(function(p){p=p.trim(); if(p) splitLong(p,700).forEach(function(q){raw.push(q)});});
+  var out=[]; for(var i=0;i<raw.length;i++){ var cur=raw[i]; while(cur.length<120&&i+1<raw.length&&(cur+"\n\n"+raw[i+1]).length<=900){cur+="\n\n"+raw[i+1];i++;} out.push(cur); }
+  return out;
+}
+function intro(){
+  var hr=new Date().getHours(), g=hr<12?"Good morning":hr<17?"Good afternoon":"Good evening";
+  return g+" everyone. Today we will go through your notes together. I will read each part first, then explain it in simple words, and then give you an example.";
+}
+function parseFull(raw,n){
+  var parts=clean(raw).split(/={2,}\s*(\d+)\s*={2,}/), map={}, count=0;
+  for(var j=1;j<parts.length;j+=2){
+    var num=parseInt(parts[j]), ex=/EXPLAIN:\s*([\s\S]*?)\s*(?:EXAMPLE:\s*([\s\S]*))?$/i.exec(parts[j+1]||""); if(!ex) continue;
+    var e=ex[1].trim(), x=(ex[2]||"").trim(); if(/^none\.?$/i.test(x)) x="";
+    if(e||x){map[num]={explain:e,example:x};count++;}
+  }
+  return count?map:null;
+}
+async function lectureFull(i){
+  if(fulls[i]) return fulls[i];
+  var blocks=blocksOf(chunks[i]), map=null;
+  var prompt="You are a warm, friendly university lecturer. Below are numbered passages from a student's notes. The student will first hear each passage read aloud exactly as written, so do NOT repeat or summarise it. For EACH passage, in order, write what you would say out loud right after it is read. EXPLAIN: 2 to 5 short sentences that explain the ideas in simple words, define any technical term, and say why it matters. EXAMPLE: 1 to 3 short sentences giving a concrete everyday example (Nigerian student context where it fits). If a passage is only a title, heading or course detail, write one short sentence for EXPLAIN and write none for EXAMPLE. Rules: natural spoken English, short sentences, no greetings, no markdown, no brackets, no dashes. You must cover every passage. Use exactly this format:\n===1===\nEXPLAIN: ...\nEXAMPLE: ...\n===2===\nEXPLAIN: ...\nEXAMPLE: ...\n\nPASSAGES:\n"+blocks.map(function(b,n){return "==="+(n+1)+"===\n"+b}).join("\n");
+  for(var t=0;t<2&&!map;t++) map=parseFull(await ai(prompt),blocks.length);
+  if(!map) throw {message:"The AI’s reply was in the wrong format. Press Next, then Back, to try again."};
+  var units=[], kinds=[], qt=[];
+  if(i===0){units.push(intro()+"\n\n");kinds.push("lecture");}
+  blocks.forEach(function(b,n){
+    units.push(b+"\n\n");kinds.push("read");qt.push(b); var m=map[n+1];
+    if(m&&m.explain){units.push(m.explain+"\n\n");kinds.push("explain");qt.push(m.explain);}
+    if(m&&m.example){units.push(m.example+"\n\n");kinds.push("example");qt.push(m.example);}
+  });
+  if(i===chunks.length-1){units.push("That is the end of your notes. Well done for staying with it. Press Quiz me to test yourself.\n\n");kinds.push("lecture");}
+  fulls[i]={units:units,kinds:kinds}; qtext[i]=qt.join("\n\n"); return fulls[i];
 }
 async function lecture(i){
   if(lectures[i]) return lectures[i];
@@ -261,7 +309,7 @@ function sentencesOf(t){
   }); return out;
 }
 function paragraphsOf(t){return t.split(/\n\s*\n/).map(function(p){return p.trim()}).filter(Boolean).map(function(p){return p+"\n\n"})}
-function paint(k){ spans.forEach(function(sp,i){sp.textContent=i<k?units[i]:"";sp.className="";}); }
+function paint(k){ spans.forEach(function(sp,i){sp.textContent=i<k?units[i]:"";sp.className="";}); grps.forEach(function(g){ if(!g.classList.contains("lecture")) g.classList.toggle("hide",g._first>=k); }); }
 function speakFrom(k){ stopAll(); paused=false; $("pp").textContent="Pause"; si=k; paint(k); run(token); }
 
 function browserSpeak(say,text,span,after){
@@ -280,7 +328,7 @@ function run(my){
   if(si>=units.length){ doneSet[idx]=true; renderChips(); $("done").textContent=Object.keys(doneSet).length; $("pp").textContent="Replay";
     if(idx<chunks.length-1){setTimeout(function(){if(my===token){idx++;show(true);}},1500);} else releaseAwake(); return; }
   var text=units[si], span=spans[si], say=text.trim(), fin=false, aiMode=engine()!=="b";
-  spans.forEach(function(s){s.classList.remove("on")}); span.className="on"; follow();
+  spans.forEach(function(s){s.classList.remove("on")}); span.className="on"; if(span._grp) span._grp.classList.remove("hide"); follow();
   function after(){ if(fin||my!==token) return; fin=true; clearInterval(typer); curSrc=null; span.textContent=text; span.classList.remove("on");
     wordsHeard+=say.split(/\s+/).length; $("words").textContent=wordsHeard; si++;
     setTimeout(function(){run(my)}, aiMode?600:(/\n$/.test(text)?900:(/\?$/.test(say)?550:380))); }
@@ -310,10 +358,15 @@ async function show(auto){
   $("pos").textContent="Section "+(idx+1)+" of "+chunks.length; $("pb").style.width=(idx/chunks.length*100)+"%"; renderChips();
   $("prev").disabled=idx===0; $("next").disabled=idx>=chunks.length-1; stick=true; $("lec").scrollTop=0; $("lec").textContent="Getting the lecture ready…"; $("left").textContent="–";
   var me=idx;
-  try{ var t=await lecture(me); if(me!==idx) return;
-    units=mode()!=="b"?paragraphsOf(t):sentencesOf(t); $("lec").innerHTML=""; spans=units.map(function(){var sp=document.createElement("span");$("lec").appendChild(sp);return sp;});
+  try{ var full=$("style").value==="full";
+    if(full){ var f=await lectureFull(me); if(me!==idx) return; units=f.units; kinds=f.kinds; }
+    else{ var t=await lecture(me); if(me!==idx) return; units=mode()!=="b"?paragraphsOf(t):sentencesOf(t); kinds=[]; }
+    $("lec").innerHTML=""; grps=[]; var grp=null, last=null;
+    spans=units.map(function(u,i){ var kd=kinds[i]||"lecture";
+      if(!grp||kd!==last){ grp=el("div","grp "+kd+(kd==="lecture"?"":" hide")); grp._first=i; if(LABELS[kd]) grp.appendChild(el("div","lab",LABELS[kd])); $("lec").appendChild(grp); grps.push(grp); last=kd; }
+      var sp=document.createElement("span"); sp._grp=grp; grp.appendChild(sp); return sp; });
     spans.forEach(function(sp,i){sp.onclick=function(){speakFrom(i)}});
-    if(idx<chunks.length-1) lecture(idx+1).catch(noop);
+    if(idx<chunks.length-1) (full?lectureFull(idx+1):lecture(idx+1)).catch(noop);
     if(auto!==false) speakFrom(0);
   }catch(err){$("lec").textContent="Sorry, I couldn’t prepare this section. Details: "+(err&&err.message?err.message:String(err));}
 }
@@ -321,12 +374,13 @@ async function show(auto){
 $("go").addEventListener("click",function(){
   var text=$("t").value.trim(); if(text.length<30){setSt("Please add some notes first.");return;}
   ctx=ctx||new (window.AudioContext||window.webkitAudioContext)(); ctx.resume(); gFail=0; kBad=false; ended=false; keepAwake();
-  chunks=split(text); idx=0; lectures={}; doneSet={}; wordsHeard=0; secs=0; started=true; document.body.classList.add("started");
+  chunks=split(text,$("style").value==="full"?1500:2200); idx=0; lectures={}; fulls={}; qtext={}; doneSet={}; wordsHeard=0; secs=0; started=true; document.body.classList.add("started");
   $("secs").className="card"; $("tools").className="card"; $("done").textContent=0; $("words").textContent=0; setSt(chunks.length+" section(s) found.");
   show(true); $("lec").scrollIntoView({behavior:"smooth",block:"start"});
 });
-$("voice").addEventListener("change",function(){gFail=0;kBad=false;setSt("");if(started&&lectures[idx])show(true);});
-$("rate").addEventListener("change",function(){if(started&&lectures[idx])show(true);});
+$("voice").addEventListener("change",function(){gFail=0;kBad=false;setSt("");if(started&&(fulls[idx]||lectures[idx]))show(true);});
+$("style").addEventListener("change",function(){if(started)$("go").click();});
+$("rate").addEventListener("change",function(){if(started&&(fulls[idx]||lectures[idx]))show(true);});
 $("pp").addEventListener("click",function(){
   if(!started||inQuiz) return;
   if($("pp").textContent==="Replay"){show(true);return;}
@@ -360,10 +414,10 @@ function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cl
 var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 
 $("quiz").addEventListener("click",async function(){
-  if(!lectures[idx]) return; pauseNow(); inQuiz=true; stick=true;
+  var qsrc=qtext[idx]||lectures[idx]; if(!qsrc) return; pauseNow(); inQuiz=true; stick=true;
   $("pos").textContent="Quiz · Section "+(idx+1); $("lec").scrollTop=0; $("lec").textContent="Making your quiz…";
   try{
-    var raw=(await ai("From this lecture write 4 short-answer quiz questions that test understanding (mix easy recall with 'why' or 'how' questions). Each answer must be 1 or 2 sentences. Return ONLY JSON like [{\"q\":\"...\",\"a\":\"...\"}].\n\nLECTURE:\n"+lectures[idx])).replace(/```json|```/g,"");
+    var raw=(await ai("From this lecture write 4 short-answer quiz questions that test understanding (mix easy recall with 'why' or 'how' questions). Each answer must be 1 or 2 sentences. Return ONLY JSON like [{\"q\":\"...\",\"a\":\"...\"}].\n\nLECTURE:\n"+qsrc)).replace(/```json|```/g,"");
     var items=JSON.parse(raw.slice(raw.indexOf("["),raw.lastIndexOf("]")+1)); if(!items.length) throw 0;
     qz={items:items.slice(0,6),i:0,score:0,ans:{}}; renderQ();
   }catch(e){$("lec").textContent="Sorry, I couldn’t make the quiz. Please press Quiz me again.";}
