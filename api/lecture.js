@@ -24,7 +24,7 @@ module.exports = async (req, res) => {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
           body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-          signal: AbortSignal.timeout(17000),
+          signal: AbortSignal.timeout(19000),
         }
       );
       const d = await r.json();
