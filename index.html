@@ -100,7 +100,7 @@ input[type=file]{display:none}
    <button id="prev" class="sec">◀ Back</button><button id="pp">Pause</button><button id="next" class="sec">Next ▶</button>
   </div>
  </div>
- <p class="msg">If a voice fails, the page switches automatically: chosen voice, then the free on-device voice, then your device’s built-in voice.</p>
+ <p class="msg">If a voice fails, the page switches automatically to another free voice, and last to your device’s built-in voice.</p>
 </section>
 </div>
 
@@ -109,7 +109,7 @@ input[type=file]{display:none}
 <script>
 (function(){
 var $=function(i){return document.getElementById(i)};
-var API="/api/lecture", TTS="/api/tts", chunks=[], idx=0, lectures={}, units=[], spans=[], si=0, paused=true, token=0, typer=null, started=false, secs=0, doneSet={}, wordsHeard=0, synth=window.speechSynthesis, bvoices=[], ctx=null, curSrc=null, ttsCache={}, gFail=0, warned=false, kinds=[], grps=[], fulls={}, qtext={}, kBad=false, kReady=false, kPromise=null, kQueue=Promise.resolve(), kCache={};
+var API="/api/lecture", TTS="/api/tts", chunks=[], idx=0, lectures={}, units=[], spans=[], si=0, paused=true, token=0, typer=null, started=false, secs=0, doneSet={}, wordsHeard=0, synth=window.speechSynthesis, bvoices=[], ctx=null, curSrc=null, ttsCache={}, gFail=0, warned=false, eFail=0, eCache={}, kinds=[], grps=[], fulls={}, qtext={}, kBad=false, kReady=false, kPromise=null, kQueue=Promise.resolve(), kCache={};
 function noop(){}
 var wl=null, ended=false;
 async function keepAwake(){
@@ -143,10 +143,12 @@ $("today").textContent=new Date().toLocaleDateString(undefined,{weekday:"short",
 // ---- voices
 function loadVoices(){
   var sel=$("voice"), keep=sel.value; sel.innerHTML="";
-  var k=document.createElement("optgroup"); k.label="On-device AI voices (free, unlimited)";
+  var k=document.createElement("optgroup"); k.label="On-device voices (needs a powerful device)";
   [["af_heart","Heart (woman, US)"],["af_bella","Bella (woman, US)"],["af_nicole","Nicole (woman, soft)"],["bf_emma","Emma (woman, UK)"],["am_michael","Michael (man, US)"],["am_adam","Adam (man, US)"],["bm_george","George (man, UK)"],["bm_daniel","Daniel (man, UK)"]].forEach(function(n){var o=document.createElement("option");o.value="k:"+n[0];o.textContent=n[1];k.appendChild(o)});
+  var e=document.createElement("optgroup"); e.label="Free AI voices (online, no daily limit)";
+  [["en-NG-EzinneNeural","Ezinne (woman, Nigerian)"],["en-NG-AbeoNeural","Abeo (man, Nigerian)"],["en-US-AriaNeural","Aria (woman, US)"],["en-US-GuyNeural","Guy (man, US)"],["en-GB-SoniaNeural","Sonia (woman, UK)"],["en-GB-RyanNeural","Ryan (man, UK)"]].forEach(function(n){var o=document.createElement("option");o.value="e:"+n[0];o.textContent=n[1];e.appendChild(o)});
   var g=document.createElement("optgroup"); g.label="Gemini AI voices (online, daily limit)";
-  ["Kore","Charon","Aoede","Puck","Orus","Leda"].forEach(function(n){var o=document.createElement("option");o.value="g:"+n;o.textContent=n;g.appendChild(o)}); sel.appendChild(g); sel.appendChild(k);
+  ["Kore","Charon","Aoede","Puck","Orus","Leda"].forEach(function(n){var o=document.createElement("option");o.value="g:"+n;o.textContent=n;g.appendChild(o)}); sel.appendChild(e); sel.appendChild(g); sel.appendChild(k);
   if(synth){
     var v=synth.getVoices().filter(function(x){return /^en/i.test(x.lang)});
     var score=function(x){var s=0,n=x.name+" "+x.lang;
@@ -160,7 +162,7 @@ function loadVoices(){
   if(keep) sel.value=keep;
 }
 loadVoices(); if(synth) synth.onvoiceschanged=loadVoices;
-function mode(){var v=$("voice").value;return v.indexOf("g:")===0?"g":v.indexOf("k:")===0?"k":"b"}
+function mode(){var v=$("voice").value;return v.indexOf("e:")===0?"e":v.indexOf("g:")===0?"g":v.indexOf("k:")===0?"k":"b"}
 function gVoice(){return $("voice").value.slice(2)}
 function pace(){var r=$("rate").value;return r==="0.78"?"very slowly and calmly":r==="0.98"?"at a natural conversational pace":"at a relaxed, unhurried pace"}
 function mkUtt(text){var u=new SpeechSynthesisUtterance(text);var v=mode()==="b"?bvoices[parseInt($("voice").value.slice(2))]:bvoices[0];if(v){u.voice=v;u.lang=v.lang;}u.rate=parseFloat($("rate").value);u.pitch=1;return u}
@@ -214,21 +216,46 @@ function kGet(text){
   return kCache[key];
 }
 // Order of engines: chosen voice -> on-device voice -> your device's built-in voice
+// ---- Free Edge neural voices (via /api/edge): no key, no daily quota
+function eVoice(){var v=$("voice").value;return v.indexOf("e:")===0?v.slice(2):"en-NG-EzinneNeural"}
+function eRate(){var p=Math.round((parseFloat($("rate").value)-1)*100);return (p>0?"+":"")+p+"%"}
+function eOk(){return Date.now()>eFail&&!!ctx}
+function eGet(text){
+  var key=eVoice()+"|"+eRate()+"|"+text;
+  if(!eCache[key]) eCache[key]=(async function(){
+    var err;
+    for(var a=0;a<2;a++){
+      try{
+        var ac=new AbortController(), to=setTimeout(function(){ac.abort()},22000);
+        var r=await fetch("/api/edge",{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({text:text,voice:eVoice(),rate:eRate()})}); clearTimeout(to);
+        var d=await r.json().catch(function(){return {}});
+        if(r.ok&&d.audio){ var bin=atob(d.audio), u8=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
+          return await new Promise(function(res,rej){ctx.decodeAudioData(u8.buffer,res,rej)}); }
+        err=new Error(d.error||("status "+r.status));
+      }catch(e){err=e;}
+      if(a<1) await new Promise(function(res){setTimeout(res,2000)});
+    }
+    delete eCache[key]; throw err;
+  })();
+  return eCache[key];
+}
 function gOk(){return Date.now()>gFail&&!!ctx}
 function kKick(){ // load the on-device voice in the background, never blocking the lecture
   if(kPromise||kBad||kReady) return;
   kLoad().then(function(){kReady=true;setSt("On-device voice is ready. Switching to it.");})
-    .catch(function(e){kBad=true;setSt("The on-device voice couldn’t load ("+(e&&e.message?String(e.message).slice(0,100):"error")+"). Using other voices.");});
+    .catch(function(e){kBad=true;setSt((/memory/i.test(String(e&&e.message))?"The on-device voice needs more memory than this device has. Using other free voices.":"The on-device voice couldn’t load ("+(e&&e.message?String(e.message).slice(0,100):"error")+"). Using other voices."));});
 }
 function engine(){
   var m=mode();
   if(m==="b"||!ctx) return "b";
-  if(m==="k"&&kReady&&!kBad) return "k";
+  if(m==="e"&&eOk()) return "e";
   if(m==="g"&&gOk()) return "g";
-  if(!kBad){ kKick(); if(kReady) return "k"; }
-  return (m==="k"&&gOk())?"g":"b";
+  if(m==="k"&&!kBad){ kKick(); if(kReady) return "k"; }
+  if(eOk()) return "e";
+  if(gOk()) return "g";
+  return "b";
 }
-function aiGet(text,eng){return eng==="g"?ttsGet(text):kGet(text)}
+function aiGet(text,eng){return eng==="e"?eGet(text):eng==="g"?ttsGet(text):kGet(text)}
 function stopAll(){
   token++; clearInterval(typer);
   if(curSrc){try{curSrc.onended=null;curSrc.stop()}catch(e){} curSrc=null;}
@@ -344,7 +371,8 @@ function run(my){
       var msg=e&&e.message?String(e.message).slice(0,120):"error";
       if(eng==="g"){ gFail=Date.now()+(e&&e.quota?3600000:60000);
         setSt(e&&e.quota?"Today’s free limit for the Gemini voice is used up. Switching to the free on-device voice…":"Gemini voice unavailable ("+msg+"). Switching voice for now…"); }
-      else { kBad=true; setSt("The on-device voice couldn’t start ("+msg+"). Using your device’s built-in voice."); }
+      else if(eng==="e"){ eFail=Date.now()+300000; setSt("The free voice service is unavailable ("+msg+"). Switching voice for now…"); }
+      else { kBad=true; setSt("The on-device voice couldn’t start ("+msg+"). Using another voice."); }
       attempt();
     });
   }
@@ -373,12 +401,12 @@ async function show(auto){
 
 $("go").addEventListener("click",function(){
   var text=$("t").value.trim(); if(text.length<30){setSt("Please add some notes first.");return;}
-  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)(); ctx.resume(); gFail=0; kBad=false; ended=false; keepAwake();
+  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)(); ctx.resume(); gFail=0; eFail=0; kBad=false; ended=false; keepAwake();
   chunks=split(text,$("style").value==="full"?1500:2200); idx=0; lectures={}; fulls={}; qtext={}; doneSet={}; wordsHeard=0; secs=0; started=true; document.body.classList.add("started");
   $("secs").className="card"; $("tools").className="card"; $("done").textContent=0; $("words").textContent=0; setSt(chunks.length+" section(s) found.");
   show(true); $("lec").scrollIntoView({behavior:"smooth",block:"start"});
 });
-$("voice").addEventListener("change",function(){gFail=0;kBad=false;setSt("");if(started&&(fulls[idx]||lectures[idx]))show(true);});
+$("voice").addEventListener("change",function(){gFail=0;eFail=0;kBad=false;setSt("");if(started&&(fulls[idx]||lectures[idx]))show(true);});
 $("style").addEventListener("change",function(){if(started)$("go").click();});
 $("rate").addEventListener("change",function(){if(started&&(fulls[idx]||lectures[idx]))show(true);});
 $("pp").addEventListener("click",function(){
@@ -408,7 +436,7 @@ function speakText(a,cb){
   if(eng==="b"){browserSay(a,cb);return;}
   aiGet(a.slice(0,1700),eng).then(function(buf){ if(my!==token) return; var s=ctx.createBufferSource(); s.buffer=buf; s.connect(ctx.destination); curSrc=s;
     s.onended=function(){ if(my===token){curSrc=null; if(cb)cb();} }; s.start(); })
-  .catch(function(){ if(my!==token) return; if(eng==="g") gFail=Date.now()+60000; else kBad=true; speakText(a,cb); });
+  .catch(function(){ if(my!==token) return; if(eng==="g") gFail=Date.now()+60000; else if(eng==="e") eFail=Date.now()+300000; else kBad=true; speakText(a,cb); });
 }
 function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e;}
 var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
